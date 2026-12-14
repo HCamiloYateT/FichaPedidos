@@ -93,15 +93,29 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       setequal(plan$ids, unlist(plan$cambios, use.names = FALSE)) &&
       !anyNA(claves) && all(grepl("^[A-Za-z0-9_-]+$", claves))
     t <- proc.time()[["elapsed"]]
+    intento_selectivo <- puntual
     if (puntual) {
       registrar("confirmación selectiva", length(plan$ids))
       if (!identical(indice$comunes, extraer_corte(TRUE))) stop("Fuentes comunes inestables. Se conserva el corte.")
-      resolver_pedidos(f, f, plan$ids, corte, releer, registrar, solo_verificar = TRUE)
-    } else {
+      puntual <- tryCatch(
+        resolver_pedidos(f, f, plan$ids, corte, releer, registrar, solo_verificar = TRUE),
+        filas_selectivas = function(e) {
+          registrar(conditionMessage(e))
+          message(conditionMessage(e), " Se repetirá la lectura completa y la verificación puntual.")
+          FALSE
+        }
+      )
+    }
+    if (!puntual) {
       registrar("confirmación completa")
       segunda <- extraer_corte()
       verificacion <- indexar(segunda)
       conflicto <- confirmar(indice, verificacion, plan, registrar, puntual = is.function(releer))
+      if (intento_selectivo) {
+        # Reconfirmar todo el conjunto original, incluso si ambos barridos coinciden.
+        # confirmar() ya rechazó bajas en disputa, cambios comunes y más de 25 conflictos.
+        conflicto <- plan$ids
+      }
       if (length(conflicto)) {
         fase <- "confirmación puntual"
         registrar(fase)

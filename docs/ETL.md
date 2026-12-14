@@ -74,7 +74,12 @@ catalogo_comercial(function(sql) consultar("syscafe", sql))
 
 Se mantiene la lectura histórica inicial de todos los pedidos. En el mismo día, con 1 a 2.000 pedidos afectados,
 claves aptas para SQL, sin bajas de cabecera ni cambios comunes, la segunda lectura consulta únicamente esos
-pedidos completos y vuelve a comprobar catálogos, ofertas y mercado. Si hay discrepancias se conserva el corte.
+pedidos completos y vuelve a comprobar catálogos, ofertas y mercado. Si la consulta selectiva devuelve
+un número de filas diferente al del primer barrido, se intenta una sola recuperación. Se repite la extracción
+completa y se aplican las reglas de conflicto entre barridos. Si pasan, se vuelven a verificar todos los
+pedidos seleccionados contra el segundo barrido, incluso si ambos barridos coinciden. Una discrepancia
+persistente conserva el corte anterior. Errores de lectura, conteos SQL incompletos y diferencias de contenido
+con igual número de filas en la verificación selectiva interrumpen la ejecución sin este reintento.
 Para usar dos barridos ante cambios se puede ejecutar
 `ejecutar("incremental", ruta = "Pedidos.rds", selectiva = FALSE)`.
 La ruta completa se usa automáticamente fuera de esas condiciones. El log registra la estrategia y los segundos
