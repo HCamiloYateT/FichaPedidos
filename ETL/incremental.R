@@ -107,7 +107,7 @@ confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
 
 # La precisión de format() depende del lote. POSIXt admite medianoche implícita.
 # Solo se normalizan copias para comparar, sin cambiar datos ni firmas del contrato v3.
-comparar_puntual <- function(esperado, observado, fuente, registrar = message) {
+comparar_puntual <- function(esperado, observado, fuente, registrar = message, selectiva = FALSE) {
   conflicto <- function(motivo) {
     texto <- paste0("Persiste el conflicto en ", fuente, ". ", motivo, ". Se conserva el corte anterior.")
     registrar(texto)
@@ -117,6 +117,10 @@ comparar_puntual <- function(esperado, observado, fuente, registrar = message) {
     conflicto("Columnas incompatibles")
   }
   if (nrow(esperado) != nrow(observado)) {
+    if (selectiva) {
+      texto <- sprintf("Filas distintas en %s. Primera lectura %d, selectiva %d.", fuente, nrow(esperado), nrow(observado))
+      stop(errorCondition(texto, class = "filas_selectivas"))
+    }
     conflicto(sprintf("Filas del segundo barrido y de la verificación puntual: %d y %d",
                       nrow(esperado), nrow(observado)))
   }
@@ -158,7 +162,7 @@ resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = messa
   for (n in names(referencia)) {
     d <- referencia[[n]]
     esperado <- d[id(d) %in% clave, , drop = FALSE]
-    comparar_puntual(esperado, actual[[n]], n, registrar)
+    comparar_puntual(esperado, actual[[n]], n, registrar, selectiva = solo_verificar)
   }
   if (solo_verificar) return(invisible(TRUE))
   reemplazar <- function(a, b) {
