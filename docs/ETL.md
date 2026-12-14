@@ -21,3 +21,21 @@ El directorio debe admitir hard links y rename atómico en Linux. El grupo de le
 Para recuperación, detener el programador y comprobar el respaldo en un proceso R desde la raíz. Cargar los archivos ETL igual que en tests/historico.R, ejecutar validar(readRDS(respaldo)), copiar a un temporal privado en el directorio de destino, verificar igualdad y permisos y reemplazar mediante file.rename bajo bloqueo exclusivo. Mantener aparte la generación dañada.
 
 Pruebas sin bases ni datos de producción con Rscript tests/historico.R. Incluyen transformaciones, conteos por pedido, fallos, bloqueo, conservación del corte y relectura del respaldo. El simulador recorre las consultas sin validar su sintaxis frente al motor. Antes de operar, validar esquemas y cobertura, conciliación contra el CRM, recursos y acceso efectivo. No se configuró un servicio.
+
+## Reconstrucción selectiva · contrato físico v2
+
+Esta rama incluye el histórico del PR 2. Revisar primero ese PR. El nuevo corte incorpora metadata$indice y protege su contenido junto con las tablas y la fecha mediante SHA-256. Un corte de la etapa anterior sin índice requiere full explícito. El nombre v2 identifica la versión física de este ETL. Contrato.md describe el diseño preliminar del diagnóstico.
+
+~~~bash
+Rscript DataPrep.R --mode=incremental
+Rscript tests/incremental.R
+Rscript tests/volumen.R
+~~~
+
+- incremental exige un RDS válido. Lee todo el universo autorizado y ordena por columnas sin eliminar repeticiones de los hechos. Compara firmas SHA-256 por pedido en cabeceras, líneas y cada fuente de ciclo. La marca de comparación es el contenido, sin depender de la fecha de creación ni inventar cursores.
+- Si nada cambió en el mismo día, solo queda constancia en el log. Ante cambios se exige otra lectura completa con firmas idénticas. Un resultado inestable, advertencia de lectura, esquema de hechos diferente, retroceso del día o inconsistencia detiene la actualización. SysCafe y las tablas MySQL se contrastan contra conteos separados. Para archivos PyG se comprueba la firma antes y después. Estos controles no detectan una fuente sistemáticamente incompleta con conteos internos coherentes.
+- Se reconstruyen las cabeceras afectadas con todas sus líneas y ciclo. Se retiran las ausencias confirmadas, incluidos los clientes sin pedidos. Un cambio en catálogos, origen de PyG o día fuerza la transformación completa. Esto evita dejar fechas enmascaradas o factores obsoletos. Al cambiar las reglas de transformación ejecutar full.
+- Se recalculan globalmente PyG, referencias de cierre, eventos, ofertas, mercado y ordinales al publicar. Cambios solo de mercado, ofertas o contenido PyG no obligan a transformar líneas. La escritura sigue siendo de archivo completo. No hay CDC, extracción diferencial ni instantánea distribuida.
+- Los logs cuentan grupos de pedido por fuente, no filas individuales de alta o baja dentro del grupo. metadata incluye las filas por fuente, la ventana de lectura conjunta, el número de pedidos reconstruidos y retirados. No se han certificado tiempos efectivos por motor. Usar los logs y el identificador de generación para auditar. Las ejecuciones estables no cambian la fecha de publicación.
+
+En R 4.5.0 se contrastaron once actualizaciones con full usando igualdad exacta de tablas, además de ausencia de cambios, recuperación y fallos. Con 1.000 pedidos sintéticos de una línea y ciclo disperso, la prueba local tardó 1,41 s en initial y 1,02 s al cambiar un pedido. Sin red ni bases. No extrapolar estos tiempos a OEAPP. Un proceso con actividad constante puede requerir una instantánea de lectura por motor antes de admitir la segunda comprobación.

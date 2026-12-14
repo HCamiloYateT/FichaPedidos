@@ -1,0 +1,55 @@
+# Una firma por grupo y fuente. Las repeticiones se conservan en el contenido.
+por_pedido <- function(d) {
+  grupos <- split(seq_len(nrow(d)), id(d))
+  vapply(grupos, function(i) firma(lapply(d, `[`, i)), character(1))
+}
+
+indexar <- function(f) {
+  hechos <- c(f[c("pedidos", "lineas")], f$ciclo)
+  comunes <- c(f$catalogos, f[c("mercado", "pyg", "ofertas", "origen", "nombres")])
+  list(grupos = lapply(hechos, por_pedido), comunes = vapply(comunes, firma, character(1)),
+       esquema = lapply(hechos, function(d) lapply(d, class)))
+}
+
+comparar <- function(indice, previo, corte) {
+  antes <- previo$metadata$indice
+  ids <- names(indice$grupos$pedidos)
+  if (is.null(antes)) return(list(ids = ids, bajas = character(), cambios = list(), global = TRUE))
+  if (!identical(antes$esquema, indice$esquema)) stop("Cambio de esquema. Revisar antes de reconstruir.")
+  comparar_grupos <- function(a, b) {
+    comunes <- intersect(names(a), names(b))
+    list(altas = setdiff(names(b), names(a)), bajas = setdiff(names(a), names(b)),
+         cambios = comunes[a[comunes] != b[comunes]])
+  }
+  cambios <- Map(comparar_grupos, antes$grupos, indice$grupos)
+  afectados <- unique(unlist(cambios, use.names = FALSE))
+  # Una dimensión común puede alterar pedidos históricos y el corte enmascara fechas futuras.
+  catalogos <- setdiff(names(indice$comunes), c("mercado", "ofertas", "pyg"))
+  global <- !identical(antes$comunes[catalogos], indice$comunes[catalogos]) || corte != previo$metadata$corte
+  list(ids = if (global) ids else intersect(ids, afectados), bajas = cambios$pedidos$bajas,
+       cambios = cambios, global = global)
+}
+
+reconstruir <- function(f, corte, previo, plan) {
+  if (plan$global) return(finalizar(transformar(f, corte), f, corte))
+  ids <- plan$ids
+  base <- previo[c("clientes", "unidades", "pedidos", "lineas_pedido", names(f$ciclo))]
+  quitar <- c(ids, plan$bajas)
+  if (length(ids)) {
+    filtrar <- function(d) d[id(d) %in% ids, , drop = FALSE]
+    parte <- f
+    parte$pedidos <- filtrar(f$pedidos)
+    parte$lineas <- filtrar(f$lineas)
+    parte$ciclo <- lapply(f$ciclo, filtrar)
+    nuevas <- transformar(parte, corte)
+    base$clientes <- unique(rbind(base$clientes, nuevas$clientes))
+  }
+  for (n in c("pedidos", "lineas_pedido", names(f$ciclo))) {
+    d <- base[[n]]
+    d <- d[!d$pedido_id %in% quitar, , drop = FALSE]
+    base[[n]] <- if (length(ids)) rbind(d, nuevas[[n]]) else d
+  }
+  base$clientes <- base$clientes[base$clientes$PerCod %in% base$pedidos$PerCod, , drop = FALSE]
+  # Resolver ambigüedades de PyG sobre todo el universo y reasignar ordinales antes de crear eventos.
+  finalizar(base, f, corte)
+}

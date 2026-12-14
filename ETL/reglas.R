@@ -128,7 +128,7 @@
   if ("kg_facturados" %in% names(d)) d$sacos_facturados_70 <- d$kg_facturados / 70
   if ("kg_despacho" %in% names(d)) {
     verificado <- !is.na(d$fecha_despacho) & !is.na(d$kg_despacho) & d$kg_despacho > 0
-    d$sacos_despachados_70 <- ifelse(verificado, d$kg_despacho / 70, NA_real_)
+    d$sacos_despachados_70 <- as.numeric(ifelse(verificado, d$kg_despacho / 70, NA_real_))
   }
   if (nombre == "facturas_exterior") {
     d$anulada_al_corte <- ifelse(!is.na(d$fecha_anulacion), TRUE, NA)
@@ -137,7 +137,8 @@
   llave <- switch(nombre, lotes = c("sucursal", "lote"),
                   embarques = c("anio_embarque", "consecutivo"),
                   facturas_exterior = c("prefijo", "factura"),
-                  cartera_pedidos = c("tipo", "factura", "PerCod", "fecha_cartera"), c("prefijo", "factura", "sucursal", "lote"))
+                  cartera_pedidos = c("tipo", "factura", "PerCod", "fecha_cartera"),
+                  c("prefijo", "factura", "sucursal", "lote"))
   campos <- d[c("pedido_id", "PdcLin", llave)]
   d$clave_repetida <- duplicated(campos) | duplicated(campos, fromLast = TRUE)
   d$clave_incompleta <- Reduce(`|`, lapply(campos, function(x) is.na(x) | !nzchar(trimws(x))))
@@ -149,7 +150,8 @@
     if (is.null(d) || !campo %in% names(d)) return(NULL)
     filas <- which(!is.na(d[[campo]]))
     data.frame(pedido_id = d$pedido_id[filas], PdcLin = .dp_col(d, "PdcLin")[filas], fecha = d[[campo]][filas],
-               etapa = rep(etapa, length(filas)), fuente = rep(fuente, length(filas)), campo = rep(campo, length(filas)),
+               etapa = rep(etapa, length(filas)), fuente = rep(fuente, length(filas)),
+               campo = rep(campo, length(filas)),
                tipo = rep(tipo, length(filas)),
                registro_id = as.character(.dp_col(d, if (fuente == "margenes") "margen_id" else "registro_id")[filas]))
   }
@@ -267,7 +269,8 @@
     ingresos_cop = ingresos, costos_cop = costos, gastos_comerciales_cop = gastos_comerciales,
     gastos_financieros_cop = gastos_financieros, mnfcc_calculado_cop = calculado,
     diferencia_mnfcc_cop = calculado - monto, mnfcc_usd = margen_usd,
-    mcff_centavos_usd_lb = 100 * margen_usd / libras, observacion_pyg = .dp_col(d, "OBS"), marca_pyg = .dp_col(d, "MARCA"),
+    mcff_centavos_usd_lb = 100 * margen_usd / libras, observacion_pyg = .dp_col(d, "OBS"),
+    marca_pyg = .dp_col(d, "MARCA"),
     periodo_pyg = .dp_fecha(as.character(.dp_col(d, "FECHA_CORTE_ARCHIVO"))),
     periodo_factura_pyg = periodo_factura)
   cbind(resultado, partidas)
