@@ -89,7 +89,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     fase <- "confirmación"
     claves <- c(f$pedidos$CiaCod[id(f$pedidos) %in% plan$ids], f$pedidos$PdcCod[id(f$pedidos) %in% plan$ids])
     puntual <- corporativo && selectiva && is.function(releer) && !plan$global && !length(plan$bajas) &&
-      length(plan$ids) %in% 1:25 && identical(indice$comunes, previo$metadata$indice$comunes) &&
+      length(plan$ids) %in% seq_len(limite_selectivo) && identical(indice$comunes, previo$metadata$indice$comunes) &&
       setequal(plan$ids, unlist(plan$cambios, use.names = FALSE)) &&
       !anyNA(claves) && all(grepl("^[A-Za-z0-9_-]+$", claves))
     t <- proc.time()[["elapsed"]]
