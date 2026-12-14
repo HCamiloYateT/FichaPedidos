@@ -75,7 +75,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       fase <- "confirmación puntual"
       registrar(fase)
       message("Verificando pedidos completos en SysCafe: ", length(conflicto))
-      f <- resolver_pedidos(f, segunda, conflicto, corte, releer)
+      f <- resolver_pedidos(f, segunda, conflicto, corte, releer, registrar)
       hechos <- c(f[c("pedidos", "lineas")], f$ciclo)
       for (n in names(hechos)) {
         fuentes[[n]] <- hechos[[n]]

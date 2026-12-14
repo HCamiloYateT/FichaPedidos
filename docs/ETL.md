@@ -88,3 +88,9 @@ cobertura$totales
 ~~~
 
 Se usa el año de creación de la cabecera y el código y nombre que figuran en el RDS. No se reasignan categorías actuales a años anteriores. Se conservan variantes, faltantes y fechas desconocidas. Si el nombre procede de un catálogo actual o de un valor auxiliar, el año no certifica la denominación histórica. Los pedidos mixtos cuentan una vez por grupo. Usar totales para contar cabeceras únicas por año, incluidas aquellas sin detalle. No se necesita actualizar el RDS para consultar la cobertura.
+
+### Diferencias de formato en la verificación puntual
+
+La comparación convierte a double únicamente las columnas numéricas nativas identificadas por el adaptador SQL, con igualdad exacta y sin tolerancia. El formato decimal de una columna completa puede contener más dígitos que el de un subconjunto para el mismo valor binario. En campos POSIXt se admite la medianoche implícita. Los códigos de texto conservan los ceros iniciales. El ajuste solo afecta a las copias comparadas y mantiene el índice v3.
+
+Si persiste la discrepancia, revisar el mensaje de consola o el log diario. Indica la tabla y los conteos o las columnas distintas tras ordenar. En tablas con varias filas, un cambio de orden puede hacer que aparezcan varias columnas. El diagnóstico no registra valores de las filas. Ejecutar Rscript tests/precision.R para reproducir la diferencia de precisión sin conexión a SysCafe.

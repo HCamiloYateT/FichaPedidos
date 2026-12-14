@@ -199,6 +199,7 @@ releer_pedido <- function(corte, cabecera, consulta = consultar) {
     bruto <- consulta("syscafe", sql)
     d <- .dp_resultado_sql(function(...) bruto, sql)
     numerica <- function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt", "integer64"))
+    attr(d, "instantes") <- names(bruto)[vapply(bruto, inherits, logical(1), what = "POSIXt")]
     attr(d, "numericas") <- names(bruto)[vapply(bruto, numerica, logical(1))]
     d
   }

@@ -100,7 +100,48 @@ confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
   NULL
 }
 
-resolver_pedidos <- function(f, segunda, clave, corte, releer) {
+# La precisión de format() depende del lote. POSIXt admite medianoche implícita.
+# Solo se normalizan copias para comparar, sin cambiar datos ni firmas del contrato v3.
+comparar_puntual <- function(esperado, observado, fuente, registrar = message) {
+  conflicto <- function(motivo) {
+    texto <- paste0("Persiste el conflicto en ", fuente, ". ", motivo, ". Se conserva el corte anterior.")
+    registrar(texto)
+    stop(texto, call. = FALSE)
+  }
+  if (!setequal(names(esperado), names(observado)) || anyDuplicated(names(observado))) {
+    conflicto("Columnas incompatibles")
+  }
+  if (nrow(esperado) != nrow(observado)) {
+    conflicto(sprintf("Filas del segundo barrido y de la verificación puntual: %d y %d",
+                      nrow(esperado), nrow(observado)))
+  }
+  numericas <- attr(observado, "numericas", exact = TRUE)
+  instantes <- attr(observado, "instantes", exact = TRUE)
+  observado <- observado[names(esperado)]
+  for (campo in numericas) {
+    convertir <- function(x) {
+      valor <- suppressWarnings(as.numeric(x))
+      if (any(!is.na(x) & !is.finite(valor))) conflicto(paste("Número inválido en", campo))
+      valor
+    }
+    esperado[[campo]] <- convertir(esperado[[campo]])
+    observado[[campo]] <- convertir(observado[[campo]])
+  }
+  for (campo in instantes) {
+    completar <- function(x) sub("^([0-9]{4}-[0-9]{2}-[0-9]{2})$", "\\1 00:00:00", x)
+    esperado[[campo]] <- completar(esperado[[campo]])
+    observado[[campo]] <- completar(observado[[campo]])
+  }
+  a <- ordenar(esperado)
+  b <- ordenar(observado)
+  distintos <- names(a)[!vapply(names(a), function(k) identical(a[[k]], b[[k]]), logical(1))]
+  if (length(distintos)) {
+    conflicto(paste("Columnas distintas tras ordenar", paste(distintos, collapse = ", ")))
+  }
+  invisible(TRUE)
+}
+
+resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = message) {
   cabecera <- segunda$pedidos[id(segunda$pedidos) %in% clave, , drop = FALSE]
   puntual <- withCallingHandlers(releer(corte, cabecera), warning = function(w) {
     stop("Advertencia en la lectura puntual. Se conserva el corte anterior.", call. = FALSE)
@@ -111,19 +152,8 @@ resolver_pedidos <- function(f, segunda, clave, corte, releer) {
   stopifnot(identical(names(actual), names(referencia)))
   for (n in names(referencia)) {
     d <- referencia[[n]]
-    esperado <- ordenar(d[id(d) %in% clave, , drop = FALSE])
-    observado <- actual[[n]]
-    # format() puede añadir ceros decimales según el resto de filas de la columna.
-    # Comparar solo campos numéricos nativos sin ese relleno, preservando códigos de texto.
-    quitar_ceros <- function(x) sub("[.]$", "", sub("([.][0-9]*?)0+$", "\\1", x, perl = TRUE))
-    for (campo in attr(observado, "numericas")) {
-      esperado[[campo]] <- quitar_ceros(esperado[[campo]])
-      observado[[campo]] <- quitar_ceros(observado[[campo]])
-    }
-    attr(observado, "numericas") <- NULL
-    if (!identical(ordenar(esperado), ordenar(observado))) {
-      stop("Persiste el conflicto en ", n, ". Se conserva el corte anterior.", call. = FALSE)
-    }
+    esperado <- d[id(d) %in% clave, , drop = FALSE]
+    comparar_puntual(esperado, actual[[n]], n, registrar)
   }
   reemplazar <- function(a, b) {
     ordenar(rbind(a[!id(a) %in% clave, , drop = FALSE], b[id(b) %in% clave, , drop = FALSE]))
