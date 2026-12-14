@@ -45,6 +45,16 @@ exigir <- function(d, campos) {
 id <- function(d) .dp_id_pedido(d$CiaCod, d$PdcCod)
 
 normalizar <- function(f) {
+  requeridos <- list(personas = c("PerCod", "PerRazSoc"), clientes = c("CliNit", "CiuExtCod"),
+                     ciudades = c("CiuExtCod", "PaiExtCod"), paises = c("PaiCod", "PaiNom", "PaiSglDian"),
+                     puertos = c("PaiCod", "PueCod", "PueNom"), marcas = c("MrcCod", "MrcNom"),
+                     unidades = c("UMeCod", "UMeFac", "UMeSgl", "UMeNom"), nombres = c("MCCod", "MCNom"),
+                     pagos = c("ForPagCod", "ForPagNom"), preparaciones = c("CodPre", "NomPre"),
+                     negocios = c("CiaCod", "LinNegCod", "LinNegNom"),
+                     productos = c("CiaCod", "LinProCod", "LinProNom"))
+  for (n in names(requeridos)) exigir(f$catalogos[[n]], requeridos[[n]])
+  exigir(f$ofertas, c("CiaCod", "fecha", "secuencia", "sacos", "calidad", "embarque", "precio", "notas"))
+  stopifnot(nrow(f$catalogos$unidades) > 0, nrow(f$catalogos$negocios) > 0, all(f$ofertas$CiaCod == "10"))
   exigir(f$pedidos, c("CiaCod", "PdcCod", "CliNit", "PdcFecCre", "PdcEst"))
   exigir(f$lineas, c("CiaCod", "PdcCod", "PdcLin", "LinNegCod", "PdcCan"))
   exigir(f$mercado, c("FechaActualizacion", .IND_CLAVES_CANON))
@@ -70,7 +80,7 @@ firma <- function(x) digest::digest(x, algo = "sha256", serializeVersion = 2)
 validar <- function(x) {
   m <- x$metadata
   x$metadata <- NULL
-  stopifnot(identical(m$version, 1L), inherits(m$corte, "Date"), identical(m$firma, firma(list(m$corte, x))))
+  stopifnot(identical(m$version, 2L), inherits(m$corte, "Date"), identical(m$firma, firma(list(m$corte, x, m$indice))))
   p <- x$pedidos
   l <- x$lineas_pedido
   stopifnot(nrow(p) > 0, inherits(p$fecha_creacion, "Date"), is.double(l$cantidad),
@@ -94,5 +104,6 @@ validar <- function(x) {
     if (campo == "valor") total[is.na(p$moneda)] <- NA_real_
     stopifnot(isTRUE(all.equal(p[[campo]], total, tolerance = 1e-12)))
   }
+  x$metadata <- m
   invisible(x)
 }

@@ -16,7 +16,7 @@ publicar <- function(x, ruta, escribir = saveRDS) {
 
 ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compartido/data/Pedidos.rds"),
                      leer = extraer, corte = Sys.Date(), escribir = saveRDS) {
-  stopifnot(modo %in% c("initial", "full"), dir.exists(dirname(ruta)), !dir.exists(ruta))
+  stopifnot(modo %in% c("initial", "full", "incremental"), dir.exists(dirname(ruta)), !dir.exists(ruta))
   mascara <- Sys.umask("0077")
   on.exit(Sys.umask(mascara))
   bloqueo <- paste0(ruta, ".lock")
@@ -33,16 +33,52 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
                     "bytes", file.size(ruta)), add = TRUE, after = FALSE)
   if (modo == "initial" && file.exists(ruta)) stop("Ya existe un corte.")
   previo <- NULL
+  if (modo == "incremental") {
+    fase <- "lectura"
+    if (!file.exists(ruta)) stop("Falta el corte. Ejecutar initial explícitamente.")
+    previo <- tryCatch(readRDS(ruta), error = function(e) stop("Corte ilegible. Revisar respaldo."))
+    if (!is.list(previo)) stop("Estructura inválida.")
+    if (is.null(previo$metadata$indice)) stop("Corte sin índice. Ejecutar full explícitamente.")
+    validar(previo)
+    if (corte < previo$metadata$corte) stop("No se permite retroceder el corte.")
+  }
   fase <- "extracción"
-  f <- normalizar(leer(corte))
+  extraer_corte <- function() {
+    withCallingHandlers(normalizar(leer(corte)), warning = function(w) {
+      registrar("advertencia de extracción")
+      stop("Extracción con advertencias. Verificar fuentes y conversiones.", call. = FALSE)
+    })
+  }
+  f <- extraer_corte()
+  fin_lectura <- Sys.time()
+  registrar("corte", as.character(corte), "PyG", f$origen, "nombres", f$nombres)
   fuentes <- c(f$catalogos, f$ciclo, f[c("pedidos", "lineas", "ofertas", "pyg", "mercado")])
   filas <- vapply(fuentes, nrow, integer(1))
   registrar(paste(names(filas), filas, sep = "="))
   fase <- "transformación"
-  x <- construir(f, corte, previo)
-  x$metadata <- list(version = 1L, id = token, inicio = inicio, modo = modo, corte = corte, filas = filas,
+  indice <- indexar(f)
+  plan <- comparar(indice, previo, corte)
+  registrar("pedidos a reconstruir", length(plan$ids), "retirados", length(plan$bajas))
+  for (n in names(plan$cambios)) registrar(n, "grupos altas bajas cambios", lengths(plan$cambios[[n]]))
+  if (!is.null(previo)) {
+    if (identical(indice, previo$metadata$indice) && corte == previo$metadata$corte) {
+      estado <- "sin_cambios"
+      return(invisible(previo$metadata))
+    }
+    fase <- "confirmación"
+    if (!identical(indice, indexar(extraer_corte()))) stop("Las dos lecturas no coinciden.")
+  }
+  if (!is.null(previo)) {
+    comunes <- indice$comunes
+    registrar("fuentes comunes modificadas", names(comunes)[comunes != previo$metadata$indice$comunes])
+  }
+  fase <- "reconstrucción"
+  x <- reconstruir(f, corte, previo, plan)
+  x$metadata <- list(version = 2L, id = token, inicio = inicio, fin_lectura = fin_lectura,
+                     modo = modo, corte = corte, filas = filas,
                      fuentes = c(syscafe = f$nombres, PYG = f$origen, mercado = "CRMINDICADORES"),
-                     firma = firma(list(corte, x)))
+                     indice = indice, reconstruidos = length(plan$ids), retirados = length(plan$bajas),
+                     firma = firma(list(corte, x, indice)))
   fase <- "publicación"
   publicar(x, ruta, escribir)
   estado <- "publicado"

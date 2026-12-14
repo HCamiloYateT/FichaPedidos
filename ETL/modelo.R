@@ -138,11 +138,13 @@ transformar <- function(f, fecha_corte) {
     if (!is.na(origen)) fact_lineas[[campo]] <- lineas[[origen]]
   }
   for (campo in c("ForPagCod", "ForPagNom", "ForPagFrf", "ForPagPlz", "PdcUsu", "PdcCntCli",
-                  "PdcLotNyc", "PcLotNyc", "PdcPrePes", "PdcBasMes", "PdcSig", "PdcPtos", "PdcVtaNal")) fact_pedidos[[campo]] <- .dp_col(cab, campo)
+                  "PdcLotNyc", "PcLotNyc", "PdcPrePes", "PdcBasMes", "PdcSig", "PdcPtos", "PdcVtaNal")) {
+    fact_pedidos[[campo]] <- .dp_col(cab, campo)
+  }
   signo <- .dp_col(cab, "PdcSig")
   puntos <- .dp_numero(.dp_col(cab, "PdcPtos"))
-  fact_pedidos$diferencial_venta <- ifelse(signo == "+", puntos, ifelse(signo == "-", -puntos,
-    ifelse(!is.na(signo) & trimws(signo) == "", 0, NA_real_)))
+  fact_pedidos$diferencial_venta <- as.numeric(ifelse(signo == "+", puntos, ifelse(signo == "-", -puntos,
+    ifelse(!is.na(signo) & trimws(signo) == "", 0, NA_real_))))
   etiquetas <- c("LinNegNom", "LinProNom", "MrcNom", "MCNom", "PaisDtn", "ISO2Dtn", "PuertoDtn",
                  "PaisOri", "ISO2Ori", "PuertoOri")
   for (campo in etiquetas) fact_lineas[[campo]] <- .dp_col(lineas, campo)
@@ -172,6 +174,8 @@ transformar <- function(f, fecha_corte) {
   tablas
 }
 finalizar <- function(tablas, f, corte) {
+  tablas$pedidos <- ordenar(tablas$pedidos)
+  tablas$lineas_pedido <- ordenar(tablas$lineas_pedido)
   for (nombre in names(f$ciclo)) {
     d <- tablas[[nombre]]
     d$registro_id <- NULL
@@ -193,8 +197,4 @@ finalizar <- function(tablas, f, corte) {
   tablas$offer_list <- f$ofertas
   tablas$mercado_historico <- .traza_mercado_historico(f$mercado)
   lapply(tablas, ordenar)
-}
-
-construir <- function(f, corte, previo = NULL) {
-  finalizar(transformar(f, corte), f, corte)
 }

@@ -1,5 +1,5 @@
 # Adaptado de CRM_Diferenciados 7a547b4559a9aeae84bcd8cbbe902e28ff274ce2
-extraer <- function(corte, consulta = consultar, cargar = racafeBD::CargarDatos) {
+extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
   ## Configuración del corte ----
   fecha_corte <- .dp_fecha(as.character(corte))
   if (length(fecha_corte) != 1L || is.na(fecha_corte) || !identical(as.character(fecha_corte), as.character(corte))) {
@@ -38,8 +38,10 @@ extraer <- function(corte, consulta = consultar, cargar = racafeBD::CargarDatos)
   vigentes <- which(!is.na(fechas_oferta) & fechas_oferta <= fecha_corte & ofertas$CiaCod == "10")
   ofertas <- unique(data.frame(CiaCod = ofertas$CiaCod[vigentes], fecha = fechas_oferta[vigentes],
                                secuencia = ofertas$OffLisSec[vigentes], sacos = .dp_numero(ofertas$OffLisSac[vigentes]),
-                               calidad = trimws(ofertas$OffLisCal[vigentes]), embarque = trimws(ofertas$OffLisEmb[vigentes]),
-                               precio = trimws(ofertas$OffLisPre[vigentes]), notas = trimws(ofertas$OffLisNot[vigentes])))
+                               calidad = trimws(ofertas$OffLisCal[vigentes]),
+                               embarque = trimws(ofertas$OffLisEmb[vigentes]),
+                               precio = trimws(ofertas$OffLisPre[vigentes]),
+                               notas = trimws(ofertas$OffLisNot[vigentes])))
 
   pedidos <- leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite,
                         "AND EXISTS (SELECT 1 FROM EXPPEDI1 p1 WHERE", enlace, "AND p1.LinNegCod = 20000)"))
@@ -115,8 +117,13 @@ extraer <- function(corte, consulta = consultar, cargar = racafeBD::CargarDatos)
   local <- "/home/compartido/data/PyGLote/pyglote_historico.rds"
   if (!nzchar(ruta) && !nzchar(excel) && file.exists(local)) ruta <- local
   origen <- if (nzchar(ruta)) "RDS" else if (nzchar(excel)) "Excel" else "CRMNALMARLOT"
+  archivo <- switch(origen, RDS = ruta, Excel = excel, NULL)
+  if (!is.null(archivo)) inicial <- digest::digest(file = archivo, algo = "sha256")
   pyg <- switch(origen, RDS = readRDS(ruta), Excel = .dp_excel_pyg(excel),
                 cargar("CRMNALMARLOT", condicion = "LINNEG = 20000"))
+  if (!is.null(archivo) && !identical(inicial, digest::digest(file = archivo, algo = "sha256"))) {
+    stop("El archivo PyG cambió durante la lectura.")
+  }
   mercado <- cargar("CRMINDICADORES")
   list(catalogos = catalogos, ofertas = ofertas, pedidos = pedidos, lineas = lineas, ciclo = ciclo,
        pyg = pyg, mercado = mercado, origen = origen, nombres = tabla_nombres)
@@ -126,5 +133,15 @@ consultar <- function(bd, sql) {
   datos <- racafeBD::ConsultaSistema(bd, sql)
   total <- racafeBD::ConsultaSistema(bd, paste("SELECT COUNT_BIG(*) AS total FROM (", sql, ") AS fuente"))
   if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura SQL incompleta.")
+  datos
+}
+
+consultar_mysql <- function(tabla, condicion = NULL) {
+  sql <- switch(tabla, CRMINDICADORES = "SELECT COUNT(*) AS total FROM CRMINDICADORES",
+                CRMNALMARLOT = "SELECT COUNT(*) AS total FROM CRMNALMARLOT WHERE LINNEG = 20000",
+                stop("Fuente desconocida."))
+  datos <- racafeBD::CargarDatos(tabla, condicion)
+  total <- racafeBD::Consulta(sql)
+  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura MySQL incompleta.")
   datos
 }
