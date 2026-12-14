@@ -45,3 +45,15 @@ En R 4.5.0 se contrastaron once actualizaciones con full usando igualdad exacta 
 Un archivo anterior, aunque contenga índices, necesita una reconstrucción explícita con Rscript DataPrep.R --mode=full. incremental rechaza versiones anteriores antes de consultar fuentes. Para un destino nuevo usar initial. El alcance ampliado depende de la cobertura de cada fuente. Un archivo PyG limitado a Diferenciados no aporta márgenes de otros negocios. Verificar la cobertura del archivo antes de operar. EXPOFFLL mantiene su alcance original de compañía 10, independiente de la selección de pedidos.
 
 Rscript tests/negocios.R comprueba pedidos mixtos, líneas sin clasificar, códigos nuevos, incorporación y retiro de Coproductos, ausencia de cliente y ambigüedad entre compañías. Contrasta las transformaciones incrementales con full.
+
+## Consola de R y RStudio
+
+Con el proyecto abierto, cargar el script y elegir explícitamente el modo. Desde otra carpeta usar la ruta completa en source(). La carga del script define las funciones sin consultar bases ni publicar.
+
+~~~r
+source("DataPrep.R")
+ruta_prueba <- file.path(tempdir(), "Pedidos.rds")
+ejecutar("initial", ruta = ruta_prueba)
+~~~
+
+Esta llamada requiere acceso a las fuentes y escribe en la carpeta temporal de la sesión. Para actualizar ese mismo corte usar ejecutar("incremental", ruta = ruta_prueba). La ejecución directa con Rscript conserva el argumento --mode. Para probar el arranque con datos sintéticos ejecutar Rscript tests/arranque.R desde la raíz.
