@@ -25,9 +25,7 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
            preparaciones = "SELECT CodPre, NomPre, MrcCla FROM NPREPARA",
            pagos = "SELECT ForPagCod, ForPagNom, ForPagFrf, ForPagPlz FROM NFORPAG")
   catalogos <- lapply(sql, leer)
-  esquema <- if (Sys.getenv("FICHA_NOMCOM") == "NMARCOM") character() else
-    names(leer("SELECT * FROM NNOMCOM WHERE 1 = 0"))
-  tabla_nombres <- if (all(c("MCCod", "MCNom") %in% esquema)) "NNOMCOM" else "NMARCOM"
+  tabla_nombres <- catalogo_comercial(leer)
   catalogos$nombres <- leer(paste("SELECT MCCod, MCNom FROM", tabla_nombres))
 
   ## Extracción de pedidos y tablas individuales ----
@@ -128,10 +126,45 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
        pyg = pyg, mercado = mercado, origen = origen, nombres = tabla_nombres)
 }
 
-consultar <- function(bd, sql) {
-  datos <- racafeBD::ConsultaSistema(bd, sql)
-  total <- racafeBD::ConsultaSistema(bd, paste("SELECT COUNT_BIG(*) AS total FROM (", sql, ") AS fuente"))
-  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura SQL incompleta.")
+catalogo_comercial <- function(leer) {
+  tabla <- Sys.getenv("FICHA_NOMCOM")
+  if (tabla %in% c("NNOMCOM", "NMARCOM")) return(tabla)
+  if (nzchar(tabla)) stop("FICHA_NOMCOM debe ser NNOMCOM o NMARCOM.", call. = FALSE)
+
+  # Consultar metadatos evita ejecutar un SELECT contra un objeto que no existe.
+  sql <- paste("SELECT CASE",
+               "WHEN COL_LENGTH('NNOMCOM', 'MCCod') IS NOT NULL AND COL_LENGTH('NNOMCOM', 'MCNom') IS NOT NULL",
+               "THEN 'NNOMCOM'",
+               "WHEN COL_LENGTH('NMARCOM', 'MCCod') IS NOT NULL AND COL_LENGTH('NMARCOM', 'MCNom') IS NOT NULL",
+               "THEN 'NMARCOM' END AS catalogo")
+  tabla <- leer(sql)$catalogo
+  if (length(tabla) != 1L || !tabla %in% c("NNOMCOM", "NMARCOM")) {
+    stop("SysCafe no muestra MCCod y MCNom en NNOMCOM ni NMARCOM. Verifica esquema y permisos.", call. = FALSE)
+  }
+  tabla
+}
+
+consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
+  desde <- regexpr(" FROM ", sql, fixed = TRUE)[1L]
+  origen <- if (desde < 0L) "NNOMCOM/NMARCOM" else sub(" .*", "", substring(sql, desde + 6L))
+  if (grepl("JOIN FCTFACC2", sql, fixed = TRUE)) origen <- "FCTFACCA/FCTFACC2"
+  solicitar <- function(sentencia, paso) {
+    etiqueta <- paste0("[SysCafe | ", origen, " | ", paso, "]")
+    message(etiqueta)
+    tryCatch(ejecutar_sql(bd, sentencia), error = function(e) {
+      stop(paste(etiqueta, conditionMessage(e)), call. = FALSE)
+    })
+  }
+  datos <- solicitar(sql, if (desde < 0L) "metadatos" else "lectura")
+  if (desde < 0L) return(datos)
+
+  # Las consultas del ETL son SELECT simples. Conservar FROM, uniones y filtros sin repetir alias de la proyección.
+  if (!grepl("^SELECT ", sql) || grepl("^SELECT (DISTINCT|TOP) ", sql)) stop("Revisar consulta de conteo.")
+  conteo <- paste0("SELECT COUNT_BIG(*) AS total", substring(sql, desde))
+  total <- solicitar(conteo, "conteo")
+  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) {
+    stop("Lectura SQL incompleta en ", origen, ".", call. = FALSE)
+  }
   datos
 }
 
