@@ -78,6 +78,44 @@ consulta <- function(bd, sql) {
   stopifnot(grepl("pd.CiaCod = '10' AND pd.PdcCod = '01'", sql, fixed = TRUE))
   tablas[[i]]
 }
-resuelto <- resolver_cabecera(primera, segunda, id(segunda$pedidos)[1], dia,
+resuelto <- resolver_pedidos(primera, segunda, id(segunda$pedidos)[1], dia,
                               function(corte, cabecera) releer_pedido(corte, cabecera, consulta))
 stopifnot(i == 8L, resuelto$pedidos$PdcEst[1] == "C")
+
+# Tres conflictos de embarques y un cuarto pedido ajeno al cambio.
+base <- datos(dia)
+base$pedidos <- base$pedidos[c(1, 2, 1, 2), ]
+base$lineas <- base$lineas[c(1, 2, 1, 2), ]
+base$pedidos$PdcCod <- base$lineas$PdcCod <- c("01", "02", "03", "04")
+base$ciclo$embarques <- base$ciclo$embarques[rep(1, 4), ]
+base$ciclo$embarques$PdcCod <- base$pedidos$PdcCod
+ejecutar("full", ruta, function(corte) base, dia)
+anterior <- readRDS(ruta)
+primera <- base
+primera$ciclo$embarques$consecutivo[1:3] <- "2"
+segunda <- primera
+segunda$ciclo$embarques$consecutivo[1:3] <- "3"
+segunda$ciclo$embarques <- segunda$ciclo$embarques[-2, ]
+segunda$ciclo$embarques$consecutivo[3] <- "9"
+revisar <- function(corte, cabecera) {
+  stopifnot(identical(cabecera$PdcCod, c("01", "02", "03")))
+  filtrar <- function(d) d[d$PdcCod != "04", , drop = FALSE]
+  tablas <- c(list(cabecera, filtrar(segunda$lineas)), lapply(segunda$ciclo, filtrar))
+  i <- 0L
+  releer_pedido(corte, cabecera, function(bd, sql) {
+    i <<- i + 1L
+    stopifnot(grepl(" OR ", sql), grepl("pd.PdcCod = '03'", sql), !grepl("pd.PdcCod = '04'", sql))
+    tablas[[i]]
+  })
+}
+error <- try(intentar(function(corte, cabecera) {
+  d <- revisar(corte, cabecera)
+  d$ciclo$embarques$consecutivo[1] <- "7"
+  d
+}), silent = TRUE)
+stopifnot(inherits(error, "try-error"), identical(anterior, readRDS(ruta)))
+m <- intentar(revisar)
+stopifnot(m$filas[["embarques"]] == 3L, m$reconstruidos == 3L)
+segunda$ciclo$embarques$consecutivo[3] <- "1"
+equivale(segunda)
+cat("Tres conflictos de embarques OK\n")

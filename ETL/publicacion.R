@@ -69,15 +69,33 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     }
     fase <- "confirmación"
     segunda <- extraer_corte()
-    conflicto <- confirmar(indice, indexar(segunda), plan, registrar, puntual = is.function(releer))
+    verificacion <- indexar(segunda)
+    conflicto <- confirmar(indice, verificacion, plan, registrar, puntual = is.function(releer))
     if (length(conflicto)) {
       fase <- "confirmación puntual"
       registrar(fase)
-      message("Verificando una cabecera y su detalle en SysCafe.")
-      f <- resolver_cabecera(f, segunda, conflicto, corte, releer)
-      indice$grupos$pedidos <- por_pedido(f$pedidos)
+      message("Verificando pedidos completos en SysCafe: ", length(conflicto))
+      f <- resolver_pedidos(f, segunda, conflicto, corte, releer)
+      hechos <- c(f[c("pedidos", "lineas")], f$ciclo)
+      for (n in names(hechos)) {
+        fuentes[[n]] <- hechos[[n]]
+        if (!identical(indice$esquema[[n]], lapply(hechos[[n]], class))) stop("Cambio de esquema en ", n)
+        originales <- indice$grupos[[n]]
+        siguientes <- verificacion$grupos[[n]]
+        if (identical(originales, siguientes)) next
+        if (identical(names(originales), names(siguientes))) {
+          # Las firmas de pedidos ajenos a la confirmación siguen siendo las del primer barrido.
+          ids <- intersect(conflicto, names(originales))
+          originales[ids] <- siguientes[ids]
+          indice$grupos[[n]] <- originales
+        } else {
+          indice$grupos[[n]] <- por_pedido(hechos[[n]])
+        }
+      }
+      filas <- vapply(fuentes, nrow, integer(1))
+      registrar("filas confirmadas", paste(names(filas), filas, sep = "="))
       plan <- comparar(indice, previo, corte)
-      registrar("cabecera confirmada", "pedidos a reconstruir", length(plan$ids))
+      registrar("pedidos confirmados", length(conflicto), "pedidos a reconstruir", length(plan$ids))
       fin_lectura <- Sys.time()
     }
     rm(segunda)
