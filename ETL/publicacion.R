@@ -16,7 +16,8 @@ publicar <- function(x, ruta, escribir = saveRDS) {
 
 ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compartido/data/Pedidos.rds"),
                      leer = extraer, corte = Sys.Date(), escribir = saveRDS,
-                     releer = if (identical(leer, extraer)) releer_pedido else NULL) {
+                     releer = if (identical(leer, extraer)) releer_pedido else NULL,
+                     refrescar_pyg = FALSE, selectiva = TRUE) {
   stopifnot(modo %in% c("initial", "full", "incremental"), dir.exists(dirname(ruta)), !dir.exists(ruta))
   mascara <- Sys.umask("0077")
   on.exit(Sys.umask(mascara))
@@ -27,6 +28,11 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
   token <- paste(format(inicio, "%Y%m%dT%H%M%OS6"), Sys.getpid(), sep = "-")
   log <- paste0(ruta, ".", format(inicio, "%Y%m%d"), ".log")
   registrar <- function(...) cat(token, modo, format(Sys.time()), ..., "\n", file = log, append = TRUE)
+  medir <- function(etapa, expr) {
+    t <- proc.time()[["elapsed"]]
+    on.exit(registrar("segundos", etapa, proc.time()[["elapsed"]] - t))
+    force(expr)
+  }
   estado <- "fallo"
   fase <- "inicio"
   registrar("inicio")
@@ -41,78 +47,107 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     if (!is.list(previo)) stop("Estructura inválida.")
     if (is.null(previo$metadata$indice)) stop("Corte sin índice. Ejecutar full explícitamente.")
     if (!identical(previo$metadata$version, 3L)) stop("Cambió la cobertura. Ejecutar --mode=full explícitamente.")
-    validar(previo)
+    medir("validar previo", validar(previo))
     if (corte < previo$metadata$corte) stop("No se permite retroceder el corte.")
   }
   fase <- "extracción"
-  extraer_corte <- function() {
-    withCallingHandlers(normalizar(leer(corte)), warning = function(w) {
+  corporativo <- identical(leer, extraer)
+  if (corporativo) mensual <- mensual_pyg(ruta, corte, modo, registrar, refrescar_pyg)
+  guardar_cache <- function() {
+    if (corporativo) tryCatch(mensual$guardar(), error = function(e) registrar("PyG sin caché"))
+  }
+  extraer_corte <- function(solo_comunes = FALSE) {
+    withCallingHandlers({
+      datos <- if (corporativo) leer(corte, obtener_pyg = mensual$obtener, solo_comunes = solo_comunes) else leer(corte)
+      if (solo_comunes) {
+        datos$catalogos <- lapply(datos$catalogos, ordenar)
+        for (n in c("mercado", "pyg", "ofertas")) datos[[n]] <- ordenar(datos[[n]])
+        indexar_comunes(datos)
+      } else normalizar(datos)
+    }, warning = function(w) {
       registrar("advertencia de extracción")
       stop("Extracción con advertencias. Verificar fuentes y conversiones.", call. = FALSE)
     })
   }
-  f <- extraer_corte()
+  f <- medir("extracción", extraer_corte())
   fin_lectura <- Sys.time()
   registrar("corte", as.character(corte), "PyG", f$origen, "nombres", f$nombres)
   fuentes <- c(f$catalogos, f$ciclo, f[c("pedidos", "lineas", "ofertas", "pyg", "mercado")])
   filas <- vapply(fuentes, nrow, integer(1))
   registrar(paste(names(filas), filas, sep = "="))
   fase <- "transformación"
-  indice <- indexar(f)
+  indice <- medir("índice", indexar(f))
   plan <- comparar(indice, previo, corte)
   registrar("pedidos a reconstruir", length(plan$ids), "retirados", length(plan$bajas))
   for (n in names(plan$cambios)) registrar(n, "grupos altas bajas cambios", lengths(plan$cambios[[n]]))
   if (!is.null(previo)) {
     if (identical(indice, previo$metadata$indice) && corte == previo$metadata$corte) {
+      guardar_cache()
       estado <- "sin_cambios"
       return(invisible(previo$metadata))
     }
     fase <- "confirmación"
-    segunda <- extraer_corte()
-    verificacion <- indexar(segunda)
-    conflicto <- confirmar(indice, verificacion, plan, registrar, puntual = is.function(releer))
-    if (length(conflicto)) {
-      fase <- "confirmación puntual"
-      registrar(fase)
-      message("Verificando pedidos completos en SysCafe: ", length(conflicto))
-      f <- resolver_pedidos(f, segunda, conflicto, corte, releer, registrar)
-      hechos <- c(f[c("pedidos", "lineas")], f$ciclo)
-      for (n in names(hechos)) {
-        fuentes[[n]] <- hechos[[n]]
-        if (!identical(indice$esquema[[n]], lapply(hechos[[n]], class))) stop("Cambio de esquema en ", n)
-        originales <- indice$grupos[[n]]
-        siguientes <- verificacion$grupos[[n]]
-        if (identical(originales, siguientes)) next
-        if (identical(names(originales), names(siguientes))) {
-          # Las firmas de pedidos ajenos a la confirmación siguen siendo las del primer barrido.
-          ids <- intersect(conflicto, names(originales))
-          originales[ids] <- siguientes[ids]
-          indice$grupos[[n]] <- originales
-        } else {
-          indice$grupos[[n]] <- por_pedido(hechos[[n]])
+    claves <- c(f$pedidos$CiaCod[id(f$pedidos) %in% plan$ids], f$pedidos$PdcCod[id(f$pedidos) %in% plan$ids])
+    puntual <- corporativo && selectiva && is.function(releer) && !plan$global && !length(plan$bajas) &&
+      length(plan$ids) %in% 1:25 && identical(indice$comunes, previo$metadata$indice$comunes) &&
+      setequal(plan$ids, unlist(plan$cambios, use.names = FALSE)) &&
+      !anyNA(claves) && all(grepl("^[A-Za-z0-9_-]+$", claves))
+    t <- proc.time()[["elapsed"]]
+    if (puntual) {
+      registrar("confirmación selectiva", length(plan$ids))
+      if (!identical(indice$comunes, extraer_corte(TRUE))) stop("Fuentes comunes inestables. Se conserva el corte.")
+      resolver_pedidos(f, f, plan$ids, corte, releer, registrar, solo_verificar = TRUE)
+    } else {
+      registrar("confirmación completa")
+      segunda <- extraer_corte()
+      verificacion <- indexar(segunda)
+      conflicto <- confirmar(indice, verificacion, plan, registrar, puntual = is.function(releer))
+      if (length(conflicto)) {
+        fase <- "confirmación puntual"
+        registrar(fase)
+        message("Verificando pedidos completos en SysCafe: ", length(conflicto))
+        f <- resolver_pedidos(f, segunda, conflicto, corte, releer, registrar)
+        hechos <- c(f[c("pedidos", "lineas")], f$ciclo)
+        for (n in names(hechos)) {
+          fuentes[[n]] <- hechos[[n]]
+          if (!identical(indice$esquema[[n]], lapply(hechos[[n]], class))) stop("Cambio de esquema en ", n)
+          originales <- indice$grupos[[n]]
+          siguientes <- verificacion$grupos[[n]]
+          if (identical(originales, siguientes)) next
+          if (identical(names(originales), names(siguientes))) {
+            # Las firmas de pedidos ajenos a la confirmación siguen siendo las del primer barrido.
+            ids <- intersect(conflicto, names(originales))
+            originales[ids] <- siguientes[ids]
+            indice$grupos[[n]] <- originales
+          } else {
+            indice$grupos[[n]] <- por_pedido(hechos[[n]])
+          }
         }
+        filas <- vapply(fuentes, nrow, integer(1))
+        registrar("filas confirmadas", paste(names(filas), filas, sep = "="))
+        plan <- comparar(indice, previo, corte)
+        registrar("pedidos confirmados", length(conflicto), "pedidos a reconstruir", length(plan$ids))
+        fin_lectura <- Sys.time()
       }
-      filas <- vapply(fuentes, nrow, integer(1))
-      registrar("filas confirmadas", paste(names(filas), filas, sep = "="))
-      plan <- comparar(indice, previo, corte)
-      registrar("pedidos confirmados", length(conflicto), "pedidos a reconstruir", length(plan$ids))
-      fin_lectura <- Sys.time()
+      rm(segunda)
     }
-    rm(segunda)
+    fin_lectura <- Sys.time()
+    registrar("segundos confirmación", proc.time()[["elapsed"]] - t)
   }
   if (!is.null(previo)) {
     comunes <- indice$comunes
     registrar("fuentes comunes modificadas", names(comunes)[comunes != previo$metadata$indice$comunes])
   }
   fase <- "reconstrucción"
-  x <- reconstruir(f, corte, previo, plan)
+  x <- medir("reconstrucción", reconstruir(f, corte, previo, plan))
   x$metadata <- list(version = 3L, id = token, inicio = inicio, fin_lectura = fin_lectura,
                      modo = modo, corte = corte, filas = filas,
                      fuentes = c(syscafe = f$nombres, PYG = f$origen, mercado = "CRMINDICADORES"),
                      indice = indice, reconstruidos = length(plan$ids), retirados = length(plan$bajas),
                      firma = firma(list(corte, x, indice)))
   fase <- "publicación"
-  publicar(x, ruta, escribir)
+  medir("publicación", publicar(x, ruta, escribir))
+  guardar_cache()
   estado <- "publicado"
   tryCatch(rotar(ruta), error = function(e) registrar("rotación pendiente"))
   invisible(x$metadata)

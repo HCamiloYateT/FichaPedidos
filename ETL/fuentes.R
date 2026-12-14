@@ -1,5 +1,6 @@
 # Adaptado de CRM_Diferenciados 7a547b4559a9aeae84bcd8cbbe902e28ff274ce2
-extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
+extraer <- function(corte, consulta = consultar, cargar = consultar_mysql,
+                   obtener_pyg = leer_pyg, solo_comunes = FALSE) {
   ## Configuración del corte ----
   fecha_corte <- .dp_fecha(as.character(corte))
   if (length(fecha_corte) != 1L || is.na(fecha_corte) || !identical(as.character(fecha_corte), as.character(corte))) {
@@ -41,22 +42,13 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
                                precio = trimws(ofertas$OffLisPre[vigentes]),
                                notas = trimws(ofertas$OffLisNot[vigentes])))
 
-  hechos <- leer_hechos(limite, leer, fecha_sql)
+  hechos <- if (!solo_comunes) leer_hechos(limite, leer, fecha_sql)
   pedidos <- hechos$pedidos
   lineas <- hechos$lineas
   ciclo <- hechos$ciclo
-  ruta <- Sys.getenv("CRM_PYG_LOTE_RDS")
-  excel <- Sys.getenv("CRM_PYG_LOTE_XLSX")
-  local <- "/home/compartido/data/PyGLote/pyglote_historico.rds"
-  if (!nzchar(ruta) && !nzchar(excel) && file.exists(local)) ruta <- local
-  origen <- if (nzchar(ruta)) "RDS" else if (nzchar(excel)) "Excel" else "CRMNALMARLOT"
-  archivo <- switch(origen, RDS = ruta, Excel = excel, NULL)
-  if (!is.null(archivo)) inicial <- digest::digest(file = archivo, algo = "sha256")
-  pyg <- switch(origen, RDS = readRDS(ruta), Excel = .dp_excel_pyg(excel),
-                cargar("CRMNALMARLOT"))
-  if (!is.null(archivo) && !identical(inicial, digest::digest(file = archivo, algo = "sha256"))) {
-    stop("El archivo PyG cambió durante la lectura.")
-  }
+  mensual <- obtener_pyg(cargar)
+  pyg <- mensual$pyg
+  origen <- mensual$origen
   mercado <- cargar("CRMINDICADORES")
   list(catalogos = catalogos, ofertas = ofertas, pedidos = pedidos, lineas = lineas, ciclo = ciclo,
        pyg = pyg, mercado = mercado, origen = origen, nombres = tabla_nombres)

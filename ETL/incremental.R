@@ -4,10 +4,15 @@ por_pedido <- function(d) {
   vapply(grupos, function(i) firma(lapply(d, `[`, i)), character(1))
 }
 
+indexar_comunes <- function(f) {
+  comunes <- c(f$catalogos, f[c("mercado", "pyg", "ofertas", "origen", "nombres")])
+  vapply(comunes, firma, character(1))
+}
+
 indexar <- function(f) {
   hechos <- c(f[c("pedidos", "lineas")], f$ciclo)
-  comunes <- c(f$catalogos, f[c("mercado", "pyg", "ofertas", "origen", "nombres")])
-  list(grupos = lapply(hechos, por_pedido), comunes = vapply(comunes, firma, character(1)),
+
+  list(grupos = lapply(hechos, por_pedido), comunes = indexar_comunes(f),
        esquema = lapply(hechos, function(d) lapply(d, class)))
 }
 
@@ -141,7 +146,7 @@ comparar_puntual <- function(esperado, observado, fuente, registrar = message) {
   invisible(TRUE)
 }
 
-resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = message) {
+resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = message, solo_verificar = FALSE) {
   cabecera <- segunda$pedidos[id(segunda$pedidos) %in% clave, , drop = FALSE]
   puntual <- withCallingHandlers(releer(corte, cabecera), warning = function(w) {
     stop("Advertencia en la lectura puntual. Se conserva el corte anterior.", call. = FALSE)
@@ -155,6 +160,7 @@ resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = messa
     esperado <- d[id(d) %in% clave, , drop = FALSE]
     comparar_puntual(esperado, actual[[n]], n, registrar)
   }
+  if (solo_verificar) return(invisible(TRUE))
   reemplazar <- function(a, b) {
     ordenar(rbind(a[!id(a) %in% clave, , drop = FALSE], b[id(b) %in% clave, , drop = FALSE]))
   }

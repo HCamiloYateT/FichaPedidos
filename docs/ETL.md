@@ -33,7 +33,7 @@ Rscript tests/volumen.R
 ~~~
 
 - incremental exige un RDS válido. Lee todo el universo autorizado y ordena por columnas sin eliminar repeticiones de los hechos. Compara firmas SHA-256 por pedido en cabeceras, líneas y cada fuente de ciclo. La marca de comparación es el contenido, sin depender de la fecha de creación ni inventar cursores.
-- Si nada cambió en el mismo día, solo queda constancia en el log. Ante cambios se exige otra lectura completa para confirmar los pedidos modificados y todas las fuentes comunes. Un resultado inestable, advertencia de lectura, esquema de hechos diferente, retroceso del día o inconsistencia detiene la actualización. SysCafe y las tablas MySQL se contrastan contra conteos separados. Para archivos PyG se comprueba la firma antes y después. Estos controles no detectan una fuente sistemáticamente incompleta con conteos internos coherentes.
+- Si nada cambió en el mismo día, solo queda constancia en el log. Ante cambios se confirman los pedidos modificados y las fuentes comunes según el alcance descrito abajo. Un resultado inestable, advertencia de lectura, esquema de hechos diferente, retroceso del día o inconsistencia detiene la actualización. SysCafe y las tablas MySQL se contrastan contra conteos separados. Para archivos PyG se comprueba la firma antes y después. Estos controles no detectan una fuente sistemáticamente incompleta con conteos internos coherentes.
 - Se reconstruyen las cabeceras afectadas con todas sus líneas y ciclo. Se retiran las ausencias confirmadas, incluidos los clientes sin pedidos. Un cambio en catálogos, origen de PyG o día fuerza la transformación completa. Esto evita dejar fechas enmascaradas o factores obsoletos. Al cambiar las reglas de transformación ejecutar full.
 - Se recalculan globalmente PyG, referencias de cierre, eventos, ofertas, mercado y ordinales al publicar. Cambios solo de mercado, ofertas o contenido PyG no obligan a transformar líneas. La escritura sigue siendo de archivo completo. No hay CDC, extracción diferencial ni instantánea distribuida.
 - Los logs cuentan grupos de pedido por fuente, no filas individuales de alta o baja dentro del grupo. metadata incluye las filas por fuente, la ventana de lectura conjunta, el número de pedidos reconstruidos y retirados. No se han certificado tiempos efectivos por motor. Usar los logs y el identificador de generación para auditar. Las ejecuciones estables no cambian la fecha de publicación.
@@ -70,13 +70,37 @@ racafeBD::ConsultaSistema("syscafe", "SELECT 1 AS prueba")
 catalogo_comercial(function(sql) consultar("syscafe", sql))
 ~~~
 
+## Optimización del incremental v3
+
+Se mantiene la lectura histórica inicial de todos los pedidos. En el mismo día, con 1 a 25 pedidos afectados,
+claves aptas para SQL, sin bajas de cabecera ni cambios comunes, la segunda lectura consulta únicamente esos
+pedidos completos y vuelve a comprobar catálogos, ofertas y mercado. Si hay discrepancias se conserva el corte.
+Para usar dos barridos ante cambios se puede ejecutar
+`ejecutar("incremental", ruta = "Pedidos.rds", selectiva = FALSE)`.
+La ruta completa se usa automáticamente fuera de esas condiciones. El log registra la estrategia y los segundos
+por etapa. Comparar ejecuciones con cantidades similares de cambios y el mismo día de corte.
+
+### PyG mensual
+
+El proceso externo sigue siendo responsable del cierre. El ETL guarda una copia auxiliar privada de la fuente
+junto al destino en `Pedidos.rds.pyg.rds` (0600). Usar la misma cuenta para cada ejecución. La copia se guarda
+después de publicar o confirmar que nada cambió. Si falta o falla su verificación, se vuelve a leer la fuente.
+El primer incremental con esta versión llena la caché sin requerir un full. El mes del corte, el origen, los
+atributos del archivo (tamaño y tiempos de modificación y cambio) y FICHA_PYG_VERSION invalidan la copia.
+Cada ejecución usa una sola versión de PyG. Los márgenes se vuelven a vincular al reconstruir el producto.
+
+Para MySQL, si el cierre llega después de la primera ejecución del mes, el cambio queda pendiente hasta el próximo
+mes salvo que se cambie FICHA_PYG_VERSION de forma persistente o se ejecute tras el cierre
+`ejecutar("incremental", ruta = "Pedidos.rds", refrescar_pyg = TRUE)`.
+La misma opción sirve para correcciones. initial y full siempre leen el origen.
+
 ## Cambios durante la confirmación
 
 La primera lectura define el corte candidato. La segunda comprueba todas las fuentes de cada pedido que cambió frente al RDS vigente, incluidas las bajas. También deben coincidir los catálogos, PyG, mercado, ofertas, orígenes y esquema. Si un pedido ajeno a ese conjunto cambia solo durante la segunda lectura, permanece como estaba en la primera. El próximo incremental lo detectará si el cambio persiste. Solo se sustituyen los pedidos completos confirmados de forma puntual. El log indica por fuente cuántos pedidos difieren y cuántos están en conflicto.
 
 El índice v3 se mantiene. Reintentar con incremental sobre el mismo archivo. La prueba Rscript tests/concurrencia.R compara ambos ciclos contra full y simula conflictos. Sigue habiendo dos barridos si hay cambios, sin instantánea entre motores. Medir la duración antes de programar el servicio.
 
-Si hay entre 1 y 25 pedidos en conflicto presentes en ambas lecturas y las fuentes comunes permanecen estables, se vuelven a consultar conjuntamente por compañía y número. El límite de 25 acota la longitud del predicado SQL. Se verifican cabeceras, líneas y las seis fuentes del ciclo, incluidos embarques. Solo si todas coinciden con el segundo barrido se sustituyen los pedidos completos, se actualizan las firmas y conteos y se recalcula el plan. Los pedidos ajenos a la confirmación conservan su primera versión. Una baja de cabecera en disputa, más de 25 conflictos o una nueva discrepancia interrumpen la publicación. Los dos barridos completos siguen siendo necesarios cuando hay cambios. No existe una transacción global entre fuentes.
+Si hay entre 1 y 25 pedidos en conflicto presentes en ambas lecturas y las fuentes comunes permanecen estables, se vuelven a consultar conjuntamente por compañía y número. El límite de 25 acota la longitud del predicado SQL. Se verifican cabeceras, líneas y las seis fuentes del ciclo, incluidos embarques. Solo si todas coinciden con el segundo barrido se sustituyen los pedidos completos, se actualizan las firmas y conteos y se recalcula el plan. Los pedidos ajenos a la confirmación conservan su primera versión. Una baja de cabecera en disputa, más de 25 conflictos o una nueva discrepancia interrumpen la publicación. Este tratamiento de conflictos corresponde a la ruta de dos barridos completos. No existe una transacción global entre fuentes.
 
 ## Cobertura anual
 
