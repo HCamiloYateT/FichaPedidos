@@ -80,6 +80,17 @@ catalogo_comercial <- function(leer) {
   tabla
 }
 
+# racafeBD intenta convertir las columnas con "fec" según el contenido de todo el lote.
+# Las proyecciones auxiliares conservan la representación de SQL Server en ambas lecturas.
+fechas_embarques <- function(datos) {
+  campos <- c(CEFecEnvCe = "fp_env_ce", CEFecEnvFa = "fp_env_fa", CEPdcMPFec = "fp_mp",
+              fecha_envio_confirmacion = "fp_env_ce", fecha_envio_documentos = "fp_env_fa")
+  exigir(datos, c(names(campos), unname(campos)))
+  for (nombre in names(campos)) datos[[nombre]] <- as.character(datos[[campos[[nombre]]]])
+  datos[unique(unname(campos))] <- NULL
+  datos
+}
+
 consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
   desde <- regexpr(" FROM ", sql, fixed = TRUE)[1L]
   origen <- if (desde < 0L) "NNOMCOM/NMARCOM" else sub(" .*", "", substring(sql, desde + 6L))
@@ -93,6 +104,9 @@ consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
   }
   datos <- solicitar(sql, if (desde < 0L) "metadatos" else "lectura")
   if (desde < 0L) return(datos)
+  if (origen == "EXPCUAEM" && grepl(" AS fp_env_ce", sql, fixed = TRUE)) {
+    datos <- fechas_embarques(datos)
+  }
 
   # Las consultas del ETL son SELECT simples. Conservar FROM, uniones y filtros sin repetir alias de la proyección.
   if (!grepl("^SELECT ", sql) || grepl("^SELECT (DISTINCT|TOP) ", sql)) stop("Revisar consulta de conteo.")
@@ -145,6 +159,9 @@ leer_hechos <- function(limite, leer, fecha_sql) {
       "l.CLIDeCod AS instruccion_despacho, l.CLFecEnvFa AS fecha_envio_factura",
       "FROM EXPCUALO l WHERE", desde_linea("l.CiaCod", "l.CLPdcCod", "l.CLPdcLin")),
     embarques = paste("SELECT e.*, e.CEPdcCod AS PdcCod, e.CEPdcLin AS PdcLin,",
+      "CONVERT(nvarchar(max), e.CEFecEnvCe, 126) AS fp_env_ce,",
+      "CONVERT(nvarchar(max), e.CEFecEnvFa, 126) AS fp_env_fa,",
+      "CONVERT(nvarchar(max), e.CEPdcMPFec, 126) AS fp_mp,",
       "e.CEAnoEmb AS anio_embarque, e.CECns AS consecutivo, e.CEIdSuc AS sucursal,",
       "e.CEPdcFecEm AS fecha_embarque_registrada, e.CEPdcFecBu AS fecha_buque, e.CECnfEmb AS confirmacion,",
       "e.CECodPre AS preparacion_codigo, e.CEPdcEstEm AS estado, e.CEBuqNom AS buque,",
