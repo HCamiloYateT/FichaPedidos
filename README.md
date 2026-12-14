@@ -1,4 +1,6 @@
-# FichaPedidos · diagnóstico técnico
+# FichaPedidos · ETL histórico
+
+[Ejecución y pruebas del ETL](docs/ETL.md)
 
 **Etapa 1.** La ficha se puede aislar conservando su módulo. El principal cambio de datos es llevar el histórico de mercado al ETL. No hay evidencia de una marca de modificación fiable en las consultas revisadas. Primero hay que demostrar la equivalencia de una carga histórica y medir su coste.
 
@@ -15,7 +17,7 @@
 3. Medir consulta, transformación, publicación, memoria, CPU y latencia en OEAPP. Los 60 segundos son una hipótesis de prueba. No activar servicios.
 4. Ejecutar las siguientes etapas por separado cuando se soliciten. ETL histórico en ruta de pruebas, incremental, aplicación, validación y preparación de despliegue.
 
-## Alcance comprobado
+## Antecedentes del diagnóstico
 
 El remoto estaba vacío, sin referencias. Se inicializó main con un commit vacío 64285dad5fa34f665f1e650809cff13b4108e36e y se creó la rama diagnostico/ficha-pedidos. Los cambios de esta entrega son documentales y de exclusión de archivos. No hay aún aplicación ni ETL ejecutables.
 
