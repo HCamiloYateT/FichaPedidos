@@ -1,0 +1,16 @@
+*.[rR][dD][sS]
+*.RData
+.Rhistory
+.Renviron*
+.env*
+.Rproj.user/
+*.log*
+*.bak*
+*.tmp
+*.csv
+*.xlsx
+data/
+backups/
+logs/
+secrets/
+captures/
