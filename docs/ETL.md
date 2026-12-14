@@ -72,6 +72,19 @@ catalogo_comercial(function(sql) consultar("syscafe", sql))
 
 ## Cambios durante la confirmación
 
-La primera lectura define el corte candidato. La segunda comprueba todas las fuentes de cada pedido que cambió frente al RDS vigente, incluidas las bajas. También deben coincidir los catálogos, PyG, mercado, ofertas, orígenes y esquema. Si un pedido ajeno a ese conjunto cambia solo durante la segunda lectura, permanece como estaba en la primera. El próximo incremental lo detectará si el cambio persiste. Nunca se mezclan filas de las dos lecturas. El log indica por fuente cuántos pedidos difieren y cuántos están en conflicto.
+La primera lectura define el corte candidato. La segunda comprueba todas las fuentes de cada pedido que cambió frente al RDS vigente, incluidas las bajas. También deben coincidir los catálogos, PyG, mercado, ofertas, orígenes y esquema. Si un pedido ajeno a ese conjunto cambia solo durante la segunda lectura, permanece como estaba en la primera. El próximo incremental lo detectará si el cambio persiste. La única excepción a conservar la primera versión es la cabecera confirmada de forma puntual que se describe abajo. El log indica por fuente cuántos pedidos difieren y cuántos están en conflicto.
 
 El índice v3 se mantiene. Reintentar con incremental sobre el mismo archivo. La prueba Rscript tests/concurrencia.R compara ambos ciclos contra full y simula conflictos. Sigue habiendo dos barridos si hay cambios, sin instantánea entre motores. Medir la duración antes de programar el servicio.
+
+Si solo difiere una cabecera presente en ambas lecturas, el adaptador de SysCafe vuelve a consultar ese pedido por compañía y código. Verifica contra la segunda lectura la cabecera, líneas y las seis fuentes del ciclo. Si coinciden, sustituye la cabecera, actualiza su firma y recalcula el plan. Las demás filas de ese pedido ya coincidían en ambos barridos. Si persiste la diferencia, hay una baja en disputa o cambia una fuente común, conserva el RDS anterior. Se mantienen los dos barridos originales. El reintento puntual evita un tercer barrido completo. No hay garantía de instantánea transaccional entre consultas.
+
+## Cobertura anual
+
+~~~r
+source("DataPrep.R")
+cobertura <- cobertura_anual(readRDS("Pedidos.rds"))
+print(cobertura$negocios, row.names = FALSE)
+cobertura$totales
+~~~
+
+Se usa el año de creación de la cabecera y el código y nombre que figuran en el RDS. No se reasignan categorías actuales a años anteriores. Se conservan variantes, faltantes y fechas desconocidas. Si el nombre procede de un catálogo actual o de un valor auxiliar, el año no certifica la denominación histórica. Los pedidos mixtos cuentan una vez por grupo. Usar totales para contar cabeceras únicas por año, incluidas aquellas sin detalle. No se necesita actualizar el RDS para consultar la cobertura.

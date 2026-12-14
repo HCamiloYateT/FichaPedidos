@@ -9,7 +9,7 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
   leer <- function(sql) .dp_resultado_sql(consulta, sql)
   fecha_sql <- format(fecha_corte + 1, "%Y%m%d")
   limite <- paste0("(pd.PdcFecCre IS NULL OR pd.PdcFecCre < CONVERT(date, '", fecha_sql, "', 112))")
-  enlace <- "p1.CiaCod = pd.CiaCod AND p1.PdcCod = pd.PdcCod"
+
 
   ## Catálogos y tablas de homologación ----
   # Los catálogos pertenecen a SysCafe y no alteran la granularidad de los hechos.
@@ -41,6 +41,81 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
                                precio = trimws(ofertas$OffLisPre[vigentes]),
                                notas = trimws(ofertas$OffLisNot[vigentes])))
 
+  hechos <- leer_hechos(limite, leer, fecha_sql)
+  pedidos <- hechos$pedidos
+  lineas <- hechos$lineas
+  ciclo <- hechos$ciclo
+  ruta <- Sys.getenv("CRM_PYG_LOTE_RDS")
+  excel <- Sys.getenv("CRM_PYG_LOTE_XLSX")
+  local <- "/home/compartido/data/PyGLote/pyglote_historico.rds"
+  if (!nzchar(ruta) && !nzchar(excel) && file.exists(local)) ruta <- local
+  origen <- if (nzchar(ruta)) "RDS" else if (nzchar(excel)) "Excel" else "CRMNALMARLOT"
+  archivo <- switch(origen, RDS = ruta, Excel = excel, NULL)
+  if (!is.null(archivo)) inicial <- digest::digest(file = archivo, algo = "sha256")
+  pyg <- switch(origen, RDS = readRDS(ruta), Excel = .dp_excel_pyg(excel),
+                cargar("CRMNALMARLOT"))
+  if (!is.null(archivo) && !identical(inicial, digest::digest(file = archivo, algo = "sha256"))) {
+    stop("El archivo PyG cambió durante la lectura.")
+  }
+  mercado <- cargar("CRMINDICADORES")
+  list(catalogos = catalogos, ofertas = ofertas, pedidos = pedidos, lineas = lineas, ciclo = ciclo,
+       pyg = pyg, mercado = mercado, origen = origen, nombres = tabla_nombres)
+}
+
+catalogo_comercial <- function(leer) {
+  tabla <- Sys.getenv("FICHA_NOMCOM")
+  if (tabla %in% c("NNOMCOM", "NMARCOM")) return(tabla)
+  if (nzchar(tabla)) stop("FICHA_NOMCOM debe ser NNOMCOM o NMARCOM.", call. = FALSE)
+
+  # Consultar metadatos evita ejecutar un SELECT contra un objeto que no existe.
+  sql <- paste("SELECT CASE",
+               "WHEN COL_LENGTH('NNOMCOM', 'MCCod') IS NOT NULL AND COL_LENGTH('NNOMCOM', 'MCNom') IS NOT NULL",
+               "THEN 'NNOMCOM'",
+               "WHEN COL_LENGTH('NMARCOM', 'MCCod') IS NOT NULL AND COL_LENGTH('NMARCOM', 'MCNom') IS NOT NULL",
+               "THEN 'NMARCOM' END AS catalogo")
+  tabla <- leer(sql)$catalogo
+  if (length(tabla) != 1L || !tabla %in% c("NNOMCOM", "NMARCOM")) {
+    stop("SysCafe no muestra MCCod y MCNom en NNOMCOM ni NMARCOM. Verifica esquema y permisos.", call. = FALSE)
+  }
+  tabla
+}
+
+consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
+  desde <- regexpr(" FROM ", sql, fixed = TRUE)[1L]
+  origen <- if (desde < 0L) "NNOMCOM/NMARCOM" else sub(" .*", "", substring(sql, desde + 6L))
+  if (grepl("JOIN FCTFACC2", sql, fixed = TRUE)) origen <- "FCTFACCA/FCTFACC2"
+  solicitar <- function(sentencia, paso) {
+    etiqueta <- paste0("[SysCafe | ", origen, " | ", paso, "]")
+    message(etiqueta)
+    tryCatch(ejecutar_sql(bd, sentencia), error = function(e) {
+      stop(paste(etiqueta, conditionMessage(e)), call. = FALSE)
+    })
+  }
+  datos <- solicitar(sql, if (desde < 0L) "metadatos" else "lectura")
+  if (desde < 0L) return(datos)
+
+  # Las consultas del ETL son SELECT simples. Conservar FROM, uniones y filtros sin repetir alias de la proyección.
+  if (!grepl("^SELECT ", sql) || grepl("^SELECT (DISTINCT|TOP) ", sql)) stop("Revisar consulta de conteo.")
+  conteo <- paste0("SELECT COUNT_BIG(*) AS total", substring(sql, desde))
+  total <- solicitar(conteo, "conteo")
+  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) {
+    stop("Lectura SQL incompleta en ", origen, ".", call. = FALSE)
+  }
+  datos
+}
+
+consultar_mysql <- function(tabla) {
+  sql <- switch(tabla, CRMINDICADORES = "SELECT COUNT(*) AS total FROM CRMINDICADORES",
+                CRMNALMARLOT = "SELECT COUNT(*) AS total FROM CRMNALMARLOT",
+                stop("Fuente desconocida."))
+  datos <- racafeBD::CargarDatos(tabla)
+  total <- racafeBD::Consulta(sql)
+  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura MySQL incompleta.")
+  datos
+}
+
+leer_hechos <- function(limite, leer, fecha_sql) {
+  enlace <- "p1.CiaCod = pd.CiaCod AND p1.PdcCod = pd.PdcCod"
   pedidos <- leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite))
   lineas <- leer(paste("SELECT p1.* FROM EXPPEDI1 p1 WHERE EXISTS (SELECT 1 FROM EXPPEDID pd WHERE",
                        enlace, "AND", paste0(limite, ")")))
@@ -109,71 +184,23 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
       "AND p.CliNit = c.PerCod) AND c.TCEFch < CONVERT(date,", paste0("'", fecha_sql, "', 112)")))
 
   ciclo <- lapply(consultas, leer)
-  ruta <- Sys.getenv("CRM_PYG_LOTE_RDS")
-  excel <- Sys.getenv("CRM_PYG_LOTE_XLSX")
-  local <- "/home/compartido/data/PyGLote/pyglote_historico.rds"
-  if (!nzchar(ruta) && !nzchar(excel) && file.exists(local)) ruta <- local
-  origen <- if (nzchar(ruta)) "RDS" else if (nzchar(excel)) "Excel" else "CRMNALMARLOT"
-  archivo <- switch(origen, RDS = ruta, Excel = excel, NULL)
-  if (!is.null(archivo)) inicial <- digest::digest(file = archivo, algo = "sha256")
-  pyg <- switch(origen, RDS = readRDS(ruta), Excel = .dp_excel_pyg(excel),
-                cargar("CRMNALMARLOT"))
-  if (!is.null(archivo) && !identical(inicial, digest::digest(file = archivo, algo = "sha256"))) {
-    stop("El archivo PyG cambió durante la lectura.")
-  }
-  mercado <- cargar("CRMINDICADORES")
-  list(catalogos = catalogos, ofertas = ofertas, pedidos = pedidos, lineas = lineas, ciclo = ciclo,
-       pyg = pyg, mercado = mercado, origen = origen, nombres = tabla_nombres)
+  list(pedidos = pedidos, lineas = lineas, ciclo = ciclo)
 }
 
-catalogo_comercial <- function(leer) {
-  tabla <- Sys.getenv("FICHA_NOMCOM")
-  if (tabla %in% c("NNOMCOM", "NMARCOM")) return(tabla)
-  if (nzchar(tabla)) stop("FICHA_NOMCOM debe ser NNOMCOM o NMARCOM.", call. = FALSE)
-
-  # Consultar metadatos evita ejecutar un SELECT contra un objeto que no existe.
-  sql <- paste("SELECT CASE",
-               "WHEN COL_LENGTH('NNOMCOM', 'MCCod') IS NOT NULL AND COL_LENGTH('NNOMCOM', 'MCNom') IS NOT NULL",
-               "THEN 'NNOMCOM'",
-               "WHEN COL_LENGTH('NMARCOM', 'MCCod') IS NOT NULL AND COL_LENGTH('NMARCOM', 'MCNom') IS NOT NULL",
-               "THEN 'NMARCOM' END AS catalogo")
-  tabla <- leer(sql)$catalogo
-  if (length(tabla) != 1L || !tabla %in% c("NNOMCOM", "NMARCOM")) {
-    stop("SysCafe no muestra MCCod y MCNom en NNOMCOM ni NMARCOM. Verifica esquema y permisos.", call. = FALSE)
+releer_pedido <- function(corte, cabecera, consulta = consultar) {
+  stopifnot(nrow(cabecera) == 1L)
+  claves <- c(cabecera$CiaCod, cabecera$PdcCod)
+  if (anyNA(claves) || !all(grepl("^[A-Za-z0-9_-]+$", claves))) stop("Clave no apta para consulta puntual.")
+  fecha <- format(corte + 1, "%Y%m%d")
+  limite <- sprintf(paste("pd.CiaCod = '%s' AND pd.PdcCod = '%s' AND",
+                          "(pd.PdcFecCre IS NULL OR pd.PdcFecCre < CONVERT(date, '%s', 112))"),
+                    claves[1], claves[2], fecha)
+  leer <- function(sql) {
+    bruto <- consulta("syscafe", sql)
+    d <- .dp_resultado_sql(function(...) bruto, sql)
+    numerica <- function(x) is.numeric(x) && !inherits(x, c("Date", "POSIXt", "integer64"))
+    attr(d, "numericas") <- names(bruto)[vapply(bruto, numerica, logical(1))]
+    d
   }
-  tabla
-}
-
-consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
-  desde <- regexpr(" FROM ", sql, fixed = TRUE)[1L]
-  origen <- if (desde < 0L) "NNOMCOM/NMARCOM" else sub(" .*", "", substring(sql, desde + 6L))
-  if (grepl("JOIN FCTFACC2", sql, fixed = TRUE)) origen <- "FCTFACCA/FCTFACC2"
-  solicitar <- function(sentencia, paso) {
-    etiqueta <- paste0("[SysCafe | ", origen, " | ", paso, "]")
-    message(etiqueta)
-    tryCatch(ejecutar_sql(bd, sentencia), error = function(e) {
-      stop(paste(etiqueta, conditionMessage(e)), call. = FALSE)
-    })
-  }
-  datos <- solicitar(sql, if (desde < 0L) "metadatos" else "lectura")
-  if (desde < 0L) return(datos)
-
-  # Las consultas del ETL son SELECT simples. Conservar FROM, uniones y filtros sin repetir alias de la proyección.
-  if (!grepl("^SELECT ", sql) || grepl("^SELECT (DISTINCT|TOP) ", sql)) stop("Revisar consulta de conteo.")
-  conteo <- paste0("SELECT COUNT_BIG(*) AS total", substring(sql, desde))
-  total <- solicitar(conteo, "conteo")
-  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) {
-    stop("Lectura SQL incompleta en ", origen, ".", call. = FALSE)
-  }
-  datos
-}
-
-consultar_mysql <- function(tabla) {
-  sql <- switch(tabla, CRMINDICADORES = "SELECT COUNT(*) AS total FROM CRMINDICADORES",
-                CRMNALMARLOT = "SELECT COUNT(*) AS total FROM CRMNALMARLOT",
-                stop("Fuente desconocida."))
-  datos <- racafeBD::CargarDatos(tabla)
-  total <- racafeBD::Consulta(sql)
-  if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura MySQL incompleta.")
-  datos
+  leer_hechos(limite, leer, fecha)
 }

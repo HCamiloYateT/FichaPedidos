@@ -15,7 +15,8 @@ publicar <- function(x, ruta, escribir = saveRDS) {
 }
 
 ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compartido/data/Pedidos.rds"),
-                     leer = extraer, corte = Sys.Date(), escribir = saveRDS) {
+                     leer = extraer, corte = Sys.Date(), escribir = saveRDS,
+                     releer = if (identical(leer, extraer)) releer_pedido else NULL) {
   stopifnot(modo %in% c("initial", "full", "incremental"), dir.exists(dirname(ruta)), !dir.exists(ruta))
   mascara <- Sys.umask("0077")
   on.exit(Sys.umask(mascara))
@@ -67,7 +68,19 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       return(invisible(previo$metadata))
     }
     fase <- "confirmación"
-    confirmar(indice, indexar(extraer_corte()), plan, registrar)
+    segunda <- extraer_corte()
+    conflicto <- confirmar(indice, indexar(segunda), plan, registrar, puntual = is.function(releer))
+    if (length(conflicto)) {
+      fase <- "confirmación puntual"
+      registrar(fase)
+      message("Verificando una cabecera y su detalle en SysCafe.")
+      f <- resolver_cabecera(f, segunda, conflicto, corte, releer)
+      indice$grupos$pedidos <- por_pedido(f$pedidos)
+      plan <- comparar(indice, previo, corte)
+      registrar("cabecera confirmada", "pedidos a reconstruir", length(plan$ids))
+      fin_lectura <- Sys.time()
+    }
+    rm(segunda)
   }
   if (!is.null(previo)) {
     comunes <- indice$comunes
