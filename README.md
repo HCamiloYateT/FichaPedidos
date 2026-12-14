@@ -1,5 +1,6 @@
 # FichaPedidos · ETL histórico y reconstrucción selectiva
 
+El ETL v3 incluye todos los pedidos al corte, sin lista cerrada de negocios. Para sustituir un corte v2 usar --mode=full en la ruta de pruebas.
 [Ejecución y pruebas del ETL](docs/ETL.md)
 
 **Diagnóstico original.** La ficha se puede aislar conservando su módulo. El principal cambio de datos es llevar el histórico de mercado al ETL. No hay evidencia de una marca de modificación fiable en las consultas revisadas. Primero hay que demostrar la equivalencia de una carga histórica y medir su coste.

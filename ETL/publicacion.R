@@ -39,6 +39,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     previo <- tryCatch(readRDS(ruta), error = function(e) stop("Corte ilegible. Revisar respaldo."))
     if (!is.list(previo)) stop("Estructura inválida.")
     if (is.null(previo$metadata$indice)) stop("Corte sin índice. Ejecutar full explícitamente.")
+    if (!identical(previo$metadata$version, 3L)) stop("Cambió la cobertura. Ejecutar --mode=full explícitamente.")
     validar(previo)
     if (corte < previo$metadata$corte) stop("No se permite retroceder el corte.")
   }
@@ -74,7 +75,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
   }
   fase <- "reconstrucción"
   x <- reconstruir(f, corte, previo, plan)
-  x$metadata <- list(version = 2L, id = token, inicio = inicio, fin_lectura = fin_lectura,
+  x$metadata <- list(version = 3L, id = token, inicio = inicio, fin_lectura = fin_lectura,
                      modo = modo, corte = corte, filas = filas,
                      fuentes = c(syscafe = f$nombres, PYG = f$origen, mercado = "CRMINDICADORES"),
                      indice = indice, reconstruidos = length(plan$ids), retirados = length(plan$bajas),

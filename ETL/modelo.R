@@ -63,20 +63,14 @@ transformar <- function(f, fecha_corte) {
   .dp_clave(raw_pedidos, c("CiaCod", "PdcCod"), "pedidos")
   .dp_clave(raw_lineas, c("CiaCod", "PdcCod", "PdcLin"), "lineas")
   .dp_clave(raw_clientes, "PerCod", "clientes")
-  if (anyNA(raw_lineas$LinNegCod) || any(!grepl("^[0-9]+$", raw_lineas$LinNegCod))) {
-    stop("El código original de línea falta o es inválido en lineas.csv.", call. = FALSE)
-  }
-  cabecera_id <- .dp_id_pedido(raw_pedidos$CiaCod, raw_pedidos$PdcCod)
-  lineas <- raw_lineas[raw_lineas$LinNegCod == "20000", , drop = FALSE]
-  linea_id <- .dp_id_pedido(lineas$CiaCod, lineas$PdcCod)
-  if (any(!linea_id %in% cabecera_id)) stop("Hay líneas 20000 sin cabecera.", call. = FALSE)
-  cab <- raw_pedidos[cabecera_id %in% linea_id, , drop = FALSE]
-  pedido_id <- cabecera_id[cabecera_id %in% linea_id]
-  if (anyNA(cab$CliNit) || any(!cab$CliNit %in% raw_clientes$PerCod)) {
-    stop("Hay pedidos 20000 sin PerCod verificable en clientes.csv.", call. = FALSE)
-  }
+  cab <- raw_pedidos
+  pedido_id <- id(cab)
+  lineas <- raw_lineas
+  linea_id <- id(lineas)
+  if (any(!linea_id %in% pedido_id)) stop("Hay líneas sin cabecera.", call. = FALSE)
+  cab$CliNit[!nzchar(trimws(cab$CliNit))] <- NA_character_
   fecha <- .dp_fecha(cab$PdcFecCre)
-  if (any(fecha > fecha_corte, na.rm = TRUE)) stop("Hay pedidos 20000 creados después del corte.", call. = FALSE)
+  if (any(fecha > fecha_corte, na.rm = TRUE)) stop("Hay pedidos creados después del corte.", call. = FALSE)
   periodo <- .dp_periodo(.dp_col(cab, "PdcAnoEmb"), .dp_col(cab, "PdcMesEmb"))
   fact_pedidos <- data.frame(pedido_id, CiaCod = cab$CiaCod, PdcCod = cab$PdcCod, PerCod = cab$CliNit,
                             fecha_creacion = fecha, fecha_creacion_original = cab$PdcFecCre,
@@ -148,6 +142,13 @@ transformar <- function(f, fecha_corte) {
   etiquetas <- c("LinNegNom", "LinProNom", "MrcNom", "MCNom", "PaisDtn", "ISO2Dtn", "PuertoDtn",
                  "PaisOri", "ISO2Ori", "PuertoOri")
   for (campo in etiquetas) fact_lineas[[campo]] <- .dp_col(lineas, campo)
+  # El catálogo de la compañía prevalece. Estos nombres no restringen la extracción.
+  negocios <- c("10000" = "Convencionales", "20000" = "Diferenciados", "21000" = "A la medida",
+                "11000" = "Coproductos")
+  fact_lineas <- .dp_completar(fact_lineas, "LinNegNom", unname(negocios[fact_lineas$LinNegCod]))
+  diferenciados <- unique(linea_id[which(lineas$LinNegCod == "20000")])
+  otros <- unique(linea_id[which(is.na(lineas$LinNegCod) | lineas$LinNegCod != "20000")])
+  fact_pedidos$diferencial_venta[!pedido_id %in% setdiff(diferenciados, otros)] <- NA_real_
   fact_pedidos$kg <- .dp_agregar(linea_id, kg, pedido_id)
   fact_pedidos$sacos <- .dp_agregar(linea_id, sacos, pedido_id)
   monedas <- split(moneda, linea_id)
@@ -192,7 +193,9 @@ finalizar <- function(tablas, f, corte) {
                 "numero_cierre", "anio_cierre", "clave_repetida", "clave_incompleta")
     tablas$cierres_financieros_ref <- detalle[filas, campos, drop = FALSE]
   }
-  tablas$margenes <- .dp_margenes_pyg(f$pyg, tablas$pedidos, corte)
+  detalle <- tablas$lineas_pedido
+  tablas$pedidos_negocios <- unique(detalle[c("pedido_id", "LinNegCod")])
+  tablas$margenes <- .dp_margenes_pyg(f$pyg, tablas$pedidos, tablas$pedidos_negocios, corte)
   tablas$ciclo_pedido_eventos <- .dp_eventos_ciclo(tablas)
   tablas$offer_list <- f$ofertas
   tablas$mercado_historico <- .traza_mercado_historico(f$mercado)

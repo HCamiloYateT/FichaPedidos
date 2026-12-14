@@ -20,7 +20,7 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
            puertos = "SELECT PaiCod, PueCod, PueNom FROM NPUERTOS",
            marcas = "SELECT MrcCod, MrcNom FROM NMARCAS",
            productos = "SELECT CiaCod, LinProCod, LinProNom FROM NTIPPROD",
-           negocios = "SELECT CiaCod, LinNegCod, LinNegNom FROM NLINEANE WHERE LinNegCod = 20000",
+           negocios = "SELECT CiaCod, LinNegCod, LinNegNom FROM NLINEANE",
            unidades = "SELECT UMeCod, UMeNom, UMeFac, UMeSgl FROM NUNIMEDI",
            preparaciones = "SELECT CodPre, NomPre, MrcCla FROM NPREPARA",
            pagos = "SELECT ForPagCod, ForPagNom, ForPagFrf, ForPagPlz FROM NFORPAG")
@@ -43,14 +43,13 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
                                precio = trimws(ofertas$OffLisPre[vigentes]),
                                notas = trimws(ofertas$OffLisNot[vigentes])))
 
-  pedidos <- leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite,
-                        "AND EXISTS (SELECT 1 FROM EXPPEDI1 p1 WHERE", enlace, "AND p1.LinNegCod = 20000)"))
-  lineas <- leer(paste("SELECT p1.* FROM EXPPEDI1 p1 WHERE p1.LinNegCod = 20000",
-                       "AND EXISTS (SELECT 1 FROM EXPPEDID pd WHERE", enlace, "AND", paste0(limite, ")")))
-  desde_linea <- function(compania, pedido, linea) {
+  pedidos <- leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite))
+  lineas <- leer(paste("SELECT p1.* FROM EXPPEDI1 p1 WHERE EXISTS (SELECT 1 FROM EXPPEDID pd WHERE",
+                       enlace, "AND", paste0(limite, ")")))
+  desde_linea <- function(compania, pedido, linea, negocio = NULL) {
     paste("EXISTS (SELECT 1 FROM EXPPEDI1 p1 INNER JOIN EXPPEDID pd",
           "ON pd.CiaCod = p1.CiaCod AND pd.PdcCod = p1.PdcCod",
-          "WHERE p1.LinNegCod = 20000 AND", limite,
+          "WHERE", limite, if (!is.null(negocio)) paste("AND p1.LinNegCod =", negocio) else "",
           "AND p1.CiaCod =", compania, "AND p1.PdcCod =", pedido, "AND p1.PdcLin =", paste0(linea, ")"))
   }
   exterior <- paste(desde_linea("h.CiaCod", "h.PdcCod", "h.PdcLin"),
@@ -106,8 +105,8 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
       "c.TCEFctNum AS factura, c.TCETip AS tipo, c.PerCod, c.TCEFch AS fecha_cartera,",
       "c.TCEFchVto AS fecha_vencimiento, c.TCETot AS valor, c.TCESal AS saldo,",
       "c.TCECupMda AS codigo_moneda, c.TCESgl AS moneda, c.TCEEst AS estado",
-      "FROM TESHCARE c WHERE c.LinNegCod = 20000 AND",
-      desde_linea("c.CiaCod", "c.TCEPdcRef", "c.TCEPdcLin"),
+      "FROM TESHCARE c WHERE",
+      desde_linea("c.CiaCod", "c.TCEPdcRef", "c.TCEPdcLin", "c.LinNegCod"),
       "AND EXISTS (SELECT 1 FROM EXPPEDID p WHERE p.CiaCod = c.CiaCod AND p.PdcCod = c.TCEPdcRef",
       "AND p.CliNit = c.PerCod) AND c.TCEFch < CONVERT(date,", paste0("'", fecha_sql, "', 112)")))
 
@@ -120,7 +119,7 @@ extraer <- function(corte, consulta = consultar, cargar = consultar_mysql) {
   archivo <- switch(origen, RDS = ruta, Excel = excel, NULL)
   if (!is.null(archivo)) inicial <- digest::digest(file = archivo, algo = "sha256")
   pyg <- switch(origen, RDS = readRDS(ruta), Excel = .dp_excel_pyg(excel),
-                cargar("CRMNALMARLOT", condicion = "LINNEG = 20000"))
+                cargar("CRMNALMARLOT"))
   if (!is.null(archivo) && !identical(inicial, digest::digest(file = archivo, algo = "sha256"))) {
     stop("El archivo PyG cambió durante la lectura.")
   }
@@ -136,11 +135,11 @@ consultar <- function(bd, sql) {
   datos
 }
 
-consultar_mysql <- function(tabla, condicion = NULL) {
+consultar_mysql <- function(tabla) {
   sql <- switch(tabla, CRMINDICADORES = "SELECT COUNT(*) AS total FROM CRMINDICADORES",
-                CRMNALMARLOT = "SELECT COUNT(*) AS total FROM CRMNALMARLOT WHERE LINNEG = 20000",
+                CRMNALMARLOT = "SELECT COUNT(*) AS total FROM CRMNALMARLOT",
                 stop("Fuente desconocida."))
-  datos <- racafeBD::CargarDatos(tabla, condicion)
+  datos <- racafeBD::CargarDatos(tabla)
   total <- racafeBD::Consulta(sql)
   if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura MySQL incompleta.")
   datos

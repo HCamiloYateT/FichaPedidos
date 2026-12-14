@@ -207,7 +207,7 @@
   as.data.frame(readxl::read_excel(ruta, sheet = base))
 }
 
-.dp_margenes_pyg <- function(pyg, pedidos, corte) {
+.dp_margenes_pyg <- function(pyg, pedidos, negocios, corte) {
   campos <- c("LINNEG", "CLIENTE", "PED_SISTEMA", "SUCURSAL", "LOTE", "FACTURA", "FECFACTURA", "MNFCC")
   if (!is.data.frame(pyg)) stop("El PyG no contiene una tabla.")
   names(pyg) <- toupper(trimws(names(pyg)))
@@ -221,20 +221,24 @@
                 .PYG_GASTOS_COMERCIALES, .PYG_GASTOS_FINANCIEROS)
   opcionales <- c("SACOS70", "KILOS", "TASA_FACT", "OBS", "MARCA", "FECHA_CORTE_ARCHIVO", "ANOMES_FACT", importes)
   campos <- c(campos, intersect(opcionales, names(pyg)))
-  d <- pyg[which(.dp_clave_pyg(pyg$LINNEG) == "20000"), campos, drop = FALSE]
+  d <- pyg[campos]
   total <- nrow(d)
   d$fecha <- .dp_fecha(as.character(d$FECFACTURA))
   d <- d[which(d$fecha <= corte), , drop = FALSE]
-  # El número de pedido debe identificar una cabecera única dentro del mismo cliente.
-  llaves <- .prod_id(.dp_clave_pyg(pedidos$PerCod), .dp_clave_pyg(pedidos$PdcCod))
+  # Sin compañía en PyG, solo aceptar un pedido inequívoco para cliente, número y negocio.
+  negocio_id <- match(negocios$pedido_id, pedidos$pedido_id)
+  llave <- function(cliente, codigo, negocio) {
+    .prod_id(.prod_id(.dp_clave_pyg(cliente), .dp_clave_pyg(codigo)), .dp_clave_pyg(negocio))
+  }
+  llaves <- llave(pedidos$PerCod[negocio_id], pedidos$PdcCod[negocio_id], negocios$LinNegCod)
   ambigua <- duplicated(llaves) | duplicated(llaves, fromLast = TRUE)
-  clave_pyg <- .prod_id(.dp_clave_pyg(d$CLIENTE), .dp_clave_pyg(d$PED_SISTEMA))
-  indice <- match(clave_pyg, llaves)
-  indice[is.na(clave_pyg)] <- NA_integer_
-  validos <- which(!is.na(indice) & !ambigua[indice])
+  clave_pyg <- llave(d$CLIENTE, d$PED_SISTEMA, d$LINNEG)
+  vinculo <- match(clave_pyg, llaves)
+  validos <- which(!is.na(clave_pyg) & !is.na(vinculo) & !ambigua[vinculo])
   d <- d[validos, , drop = FALSE]
-  indice <- indice[validos]
-  clave <- c("SUCURSAL", "LOTE", "FACTURA", "CLIENTE", "PED_SISTEMA")
+  indice <- negocio_id[vinculo[validos]]
+  d$LINNEG <- negocios$LinNegCod[vinculo[validos]]
+  clave <- c("LINNEG", "SUCURSAL", "LOTE", "FACTURA", "CLIENTE", "PED_SISTEMA")
   # El PyG puede traer varias filas por lote. Se excluyen las claves repetidas hasta confirmar su grano.
   claves_lote <- as.data.frame(lapply(d[clave], .dp_clave_pyg))
   completos <- stats::complete.cases(claves_lote)
@@ -264,7 +268,8 @@
   periodo_factura <- .dp_periodo(substr(anomes, 1L, 4L), substr(anomes, 5L, 6L))
   periodo_factura[!grepl("^[0-9]{6}$", anomes)] <- NA_character_
   resultado <- data.frame(margen_id = seq_len(nrow(d)), pedido_id = pedidos$pedido_id[indice],
-    PerCod = pedidos$PerCod[indice], sucursal = d$SUCURSAL, lote = d$LOTE, factura = d$FACTURA, fecha = d$fecha,
+    LinNegCod = d$LINNEG, PerCod = pedidos$PerCod[indice],
+    sucursal = d$SUCURSAL, lote = d$LOTE, factura = d$FACTURA, fecha = d$fecha,
     MNFCC = monto, sacos_cierre_70 = sacos, kilos_pyg = kilos, tasa_factura = tasa, libras_pyg = libras,
     ingresos_cop = ingresos, costos_cop = costos, gastos_comerciales_cop = gastos_comerciales,
     gastos_financieros_cop = gastos_financieros, mnfcc_calculado_cop = calculado,
@@ -273,5 +278,9 @@
     marca_pyg = .dp_col(d, "MARCA"),
     periodo_pyg = .dp_fecha(as.character(.dp_col(d, "FECHA_CORTE_ARCHIVO"))),
     periodo_factura_pyg = periodo_factura)
+  # Mantener los importes informados. La conciliación del CRM solo está validada para Diferenciados.
+  calculados <- c("ingresos_cop", "costos_cop", "gastos_comerciales_cop", "gastos_financieros_cop",
+                  "mnfcc_calculado_cop", "diferencia_mnfcc_cop", "mnfcc_usd", "mcff_centavos_usd_lb")
+  for (campo in calculados) resultado[[campo]][resultado$LinNegCod != "20000"] <- NA_real_
   cbind(resultado, partidas)
 }
