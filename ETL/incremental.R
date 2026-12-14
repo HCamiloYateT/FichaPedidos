@@ -53,3 +53,43 @@ reconstruir <- function(f, corte, previo, plan) {
   # Resolver ambigüedades de PyG sobre todo el universo y reasignar ordinales antes de crear eventos.
   finalizar(base, f, corte)
 }
+
+# La segunda lectura solo confirma. Ninguna de sus filas ni firmas pasa al corte candidato.
+confirmar <- function(indice, segunda, plan, registrar) {
+  if (!identical(indice$esquema, segunda$esquema)) {
+    fuentes <- names(Filter(Negate(isTRUE), Map(identical, indice$esquema, segunda$esquema)))
+    registrar("cambio de esquema", fuentes)
+    stop("Cambió el esquema durante la confirmación en ", paste(fuentes, collapse = ", "), call. = FALSE)
+  }
+  # v3 usa "nombres" para el catálogo y para el nombre físico de su fuente.
+  # Distinguirlos por posición sin modificar las firmas que ya están en disco.
+  comunes <- indice$comunes
+  if (!identical(names(comunes), names(segunda$comunes))) stop("Cambió la lista de fuentes comunes.")
+  distintas <- make.unique(names(comunes))[comunes != segunda$comunes]
+  afectados <- unique(unlist(plan$cambios, use.names = FALSE))
+  conflictos <- character()
+  diferidos <- character()
+  for (nombre in names(indice$grupos)) {
+    a <- indice$grupos[[nombre]]
+    b <- segunda$grupos[[nombre]]
+    ids <- union(names(a), names(b))
+    cambios <- ids[is.na(a[ids]) | is.na(b[ids]) | a[ids] != b[ids]]
+    if (!length(cambios)) next
+    conflicto <- intersect(cambios, afectados)
+    conflictos <- union(conflictos, conflicto)
+    diferidos <- union(diferidos, setdiff(cambios, afectados))
+    registrar("confirmación", nombre, "distintos", length(cambios), "en conflicto", length(conflicto))
+    if (length(conflicto)) distintas <- union(distintas, nombre)
+  }
+  if (length(distintas)) {
+    detalle <- paste0("Confirmación inestable en ", paste(distintas, collapse = ", "),
+                      ". Pedidos en conflicto: ", length(conflictos), ". Se conserva el corte anterior.")
+    registrar(detalle)
+    stop(detalle, call. = FALSE)
+  }
+  if (length(diferidos)) {
+    detalle <- paste("Pedidos con cambios posteriores a la primera lectura, para el próximo ciclo:", length(diferidos))
+    registrar(detalle)
+    message(detalle)
+  }
+}
