@@ -54,7 +54,7 @@ reconstruir <- function(f, corte, previo, plan) {
   finalizar(base, f, corte)
 }
 
-# Solo se puede sustituir una cabecera si una lectura puntual confirma el pedido completo.
+# Confirmar el conjunto completo de pedidos en conflicto, incluidas sus dependencias.
 confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
   if (!identical(indice$esquema, segunda$esquema)) {
     fuentes <- names(Filter(Negate(isTRUE), Map(identical, indice$esquema, segunda$esquema)))
@@ -66,6 +66,7 @@ confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
   comunes <- indice$comunes
   if (!identical(names(comunes), names(segunda$comunes))) stop("Cambió la lista de fuentes comunes.")
   distintas <- make.unique(names(comunes))[comunes != segunda$comunes]
+  comunes_estables <- !length(distintas)
   afectados <- unique(unlist(plan$cambios, use.names = FALSE))
   conflictos <- character()
   diferidos <- character()
@@ -81,8 +82,8 @@ confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
     registrar("confirmación", nombre, "distintos", length(cambios), "en conflicto", length(conflicto))
     if (length(conflicto)) distintas <- union(distintas, nombre)
   }
-  if (puntual && identical(distintas, "pedidos") && length(conflictos) == 1L &&
-      conflictos %in% names(indice$grupos$pedidos) && conflictos %in% names(segunda$grupos$pedidos)) {
+  if (puntual && comunes_estables && length(conflictos) > 0L && length(conflictos) <= 25L &&
+      all(conflictos %in% names(indice$grupos$pedidos)) && all(conflictos %in% names(segunda$grupos$pedidos))) {
     return(conflictos)
   }
   if (length(distintas)) {
@@ -99,8 +100,8 @@ confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
   NULL
 }
 
-resolver_cabecera <- function(f, segunda, clave, corte, releer) {
-  cabecera <- segunda$pedidos[id(segunda$pedidos) == clave, , drop = FALSE]
+resolver_pedidos <- function(f, segunda, clave, corte, releer) {
+  cabecera <- segunda$pedidos[id(segunda$pedidos) %in% clave, , drop = FALSE]
   puntual <- withCallingHandlers(releer(corte, cabecera), warning = function(w) {
     stop("Advertencia en la lectura puntual. Se conserva el corte anterior.", call. = FALSE)
   })
@@ -110,7 +111,7 @@ resolver_cabecera <- function(f, segunda, clave, corte, releer) {
   stopifnot(identical(names(actual), names(referencia)))
   for (n in names(referencia)) {
     d <- referencia[[n]]
-    esperado <- ordenar(d[id(d) == clave, , drop = FALSE])
+    esperado <- ordenar(d[id(d) %in% clave, , drop = FALSE])
     observado <- actual[[n]]
     # format() puede añadir ceros decimales según el resto de filas de la columna.
     # Comparar solo campos numéricos nativos sin ese relleno, preservando códigos de texto.
@@ -124,7 +125,11 @@ resolver_cabecera <- function(f, segunda, clave, corte, releer) {
       stop("Persiste el conflicto en ", n, ". Se conserva el corte anterior.", call. = FALSE)
     }
   }
-  f$pedidos[id(f$pedidos) == clave, ] <- cabecera
-  f$pedidos <- ordenar(f$pedidos)
+  reemplazar <- function(a, b) {
+    ordenar(rbind(a[!id(a) %in% clave, , drop = FALSE], b[id(b) %in% clave, , drop = FALSE]))
+  }
+  f$pedidos <- reemplazar(f$pedidos, segunda$pedidos)
+  f$lineas <- reemplazar(f$lineas, segunda$lineas)
+  f$ciclo <- Map(reemplazar, f$ciclo, segunda$ciclo)
   f
 }

@@ -188,13 +188,13 @@ leer_hechos <- function(limite, leer, fecha_sql) {
 }
 
 releer_pedido <- function(corte, cabecera, consulta = consultar) {
-  stopifnot(nrow(cabecera) == 1L)
+  stopifnot(nrow(cabecera) >= 1L, nrow(cabecera) <= 25L, !anyDuplicated(id(cabecera)))
   claves <- c(cabecera$CiaCod, cabecera$PdcCod)
   if (anyNA(claves) || !all(grepl("^[A-Za-z0-9_-]+$", claves))) stop("Clave no apta para consulta puntual.")
   fecha <- format(corte + 1, "%Y%m%d")
-  limite <- sprintf(paste("pd.CiaCod = '%s' AND pd.PdcCod = '%s' AND",
-                          "(pd.PdcFecCre IS NULL OR pd.PdcFecCre < CONVERT(date, '%s', 112))"),
-                    claves[1], claves[2], fecha)
+  pares <- sprintf("(pd.CiaCod = '%s' AND pd.PdcCod = '%s')", cabecera$CiaCod, cabecera$PdcCod)
+  limite <- paste0("(", paste(pares, collapse = " OR "), ") AND ",
+                   "(pd.PdcFecCre IS NULL OR pd.PdcFecCre < CONVERT(date, '", fecha, "', 112))")
   leer <- function(sql) {
     bruto <- consulta("syscafe", sql)
     d <- .dp_resultado_sql(function(...) bruto, sql)
