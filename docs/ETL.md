@@ -94,3 +94,9 @@ Se usa el año de creación de la cabecera y el código y nombre que figuran en 
 La comparación convierte a double únicamente las columnas numéricas nativas identificadas por el adaptador SQL, con igualdad exacta y sin tolerancia. El formato decimal de una columna completa puede contener más dígitos que el de un subconjunto para el mismo valor binario. En campos POSIXt se admite la medianoche implícita. Los códigos de texto conservan los ceros iniciales. El ajuste solo afecta a las copias comparadas y mantiene el índice v3.
 
 Si persiste la discrepancia, revisar el mensaje de consola o el log diario. Indica la tabla y los conteos o las columnas distintas tras ordenar. En tablas con varias filas, un cambio de orden puede hacer que aparezcan varias columnas. El diagnóstico no registra valores de las filas. Ejecutar Rscript tests/precision.R para reproducir la diferencia de precisión sin conexión a SysCafe.
+
+### Fechas de EXPCUAEM
+
+Las consultas completa y puntual incluyen representaciones auxiliares en texto de CEFecEnvCe, CEFecEnvFa y CEPdcMPFec con estilo SQL Server 126. Los alias auxiliares evitan la detección automática de fechas por nombre de racafeBD. Se restauran las tres columnas y sus dos alias de presentación antes de calcular firmas y se eliminan las proyecciones auxiliares. Se conserva el texto de campos que ya son cadenas, sujeto a la limpieza corporativa. Los campos de presentación siguen pasando por .dp_fecha_ciclo.
+
+El primer incremental puede detectar cambios de representación en embarques antiguos y reconstruir más pedidos. Se mantiene el contrato v3. Rscript tests/fechas_embarques.R prueba el adaptador con respuestas simuladas, incluyendo contenido mixto, nulos y una diferencia real de milisegundos.
