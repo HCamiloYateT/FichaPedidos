@@ -12,7 +12,7 @@ Rscript DataPrep.R --mode=full
 
 initial rechaza un destino existente. full reconstruye explícitamente. Sin variable de ruta se usa /home/compartido/data/Pedidos.rds. No ejecutar allí sin aprobación de despliegue. Usar una ruta absoluta al script desde otro directorio.
 
-Se leen todas las cabeceras y sus líneas de cualquier negocio hasta el día local, sin límite inferior. Cada SELECT de SysCafe se contrasta con COUNT_BIG de la misma consulta. Esto aumenta la carga y puede rechazar un corte bajo actividad concurrente. No hay transacción entre consultas. Si NNOMCOM no existe, fijar FICHA_NOMCOM=NMARCOM tras verificar el catálogo. Un error de conexión detiene la ejecución.
+Se leen todas las cabeceras y sus líneas de cualquier negocio hasta el día local, sin límite inferior. Cada SELECT de SysCafe se contrasta con COUNT_BIG de la misma consulta. Esto aumenta la carga y puede rechazar un corte bajo actividad concurrente. No hay transacción entre consultas. Se comprueban MCCod y MCNom con COL_LENGTH en NNOMCOM y NMARCOM, en ese orden. FICHA_NOMCOM permite indicar explícitamente uno de esos dos catálogos. Un error de conexión detiene la ejecución.
 
 PyG usa CRM_PYG_LOTE_RDS o CRM_PYG_LOTE_XLSX, histórico compartido o CRMNALMARLOT según el orden documentado en Fuentes.md. La variante Excel conserva la selección de la hoja BASE más reciente del CRM. Usar el RDS consolidado para cubrir todo el histórico. Se exigen PyG y mercado no vacíos. El producto contiene tablas normalizadas, calidad en lineas_pedido y los campos de respaldo en pedidos y unidades, sin duplicar raw_* ni publicar datos de contacto.
 
@@ -57,3 +57,15 @@ ejecutar("initial", ruta = ruta_prueba)
 ~~~
 
 Esta llamada requiere acceso a las fuentes y escribe en la carpeta temporal de la sesión. Para actualizar ese mismo corte usar ejecutar("incremental", ruta = ruta_prueba). La ejecución directa con Rscript conserva el argumento --mode. Para probar el arranque con datos sintéticos ejecutar Rscript tests/arranque.R desde la raíz.
+
+## Diagnóstico de SysCafe
+
+En consola cada operación muestra la tabla y el paso, por ejemplo `[SysCafe | EXPPEDID | conteo]`. La lectura de SQL Server y su comprobación de filas son consultas separadas. Ante un fallo, conservar la etiqueta y el mensaje devuelto por racafeBD. El estado ODBC 00000 aislado no permite determinar la causa. No compartir credenciales ni filas comerciales.
+
+Para comprobar la conexión y el catálogo sin ejecutar la carga histórica, usar en R desde la raíz del proyecto
+
+~~~r
+source("DataPrep.R")
+racafeBD::ConsultaSistema("syscafe", "SELECT 1 AS prueba")
+catalogo_comercial(function(sql) consultar("syscafe", sql))
+~~~

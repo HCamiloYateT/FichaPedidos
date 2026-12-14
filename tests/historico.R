@@ -21,7 +21,7 @@ cat("Histórico OK\n")
 d <- datos(Sys.Date())
 tablas <- c(d$catalogos[c("personas", "clientes", "ciudades", "paises", "puertos", "marcas", "productos",
                          "negocios", "unidades", "preparaciones", "pagos")],
-            list(data.frame(MCCod = character(), MCNom = character()), data.frame(MCCod = "1", MCNom = "N"),
+            list(data.frame(catalogo = "NNOMCOM"), data.frame(MCCod = "1", MCNom = "N"),
                  data.frame(CiaCod = "10", OffLisFec = "2020-01-01", OffLisSec = "1", OffLisSac = "10",
                             OffLisCal = "A", OffLisEmb = "E", OffLisPre = "P", OffLisNot = "N"),
                  d$pedidos, d$lineas), d$ciclo)
