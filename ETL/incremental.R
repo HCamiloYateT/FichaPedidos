@@ -54,8 +54,8 @@ reconstruir <- function(f, corte, previo, plan) {
   finalizar(base, f, corte)
 }
 
-# La segunda lectura solo confirma. Ninguna de sus filas ni firmas pasa al corte candidato.
-confirmar <- function(indice, segunda, plan, registrar) {
+# Solo se puede sustituir una cabecera si una lectura puntual confirma el pedido completo.
+confirmar <- function(indice, segunda, plan, registrar, puntual = FALSE) {
   if (!identical(indice$esquema, segunda$esquema)) {
     fuentes <- names(Filter(Negate(isTRUE), Map(identical, indice$esquema, segunda$esquema)))
     registrar("cambio de esquema", fuentes)
@@ -81,6 +81,10 @@ confirmar <- function(indice, segunda, plan, registrar) {
     registrar("confirmación", nombre, "distintos", length(cambios), "en conflicto", length(conflicto))
     if (length(conflicto)) distintas <- union(distintas, nombre)
   }
+  if (puntual && identical(distintas, "pedidos") && length(conflictos) == 1L &&
+      conflictos %in% names(indice$grupos$pedidos) && conflictos %in% names(segunda$grupos$pedidos)) {
+    return(conflictos)
+  }
   if (length(distintas)) {
     detalle <- paste0("Confirmación inestable en ", paste(distintas, collapse = ", "),
                       ". Pedidos en conflicto: ", length(conflictos), ". Se conserva el corte anterior.")
@@ -92,4 +96,35 @@ confirmar <- function(indice, segunda, plan, registrar) {
     registrar(detalle)
     message(detalle)
   }
+  NULL
+}
+
+resolver_cabecera <- function(f, segunda, clave, corte, releer) {
+  cabecera <- segunda$pedidos[id(segunda$pedidos) == clave, , drop = FALSE]
+  puntual <- withCallingHandlers(releer(corte, cabecera), warning = function(w) {
+    stop("Advertencia en la lectura puntual. Se conserva el corte anterior.", call. = FALSE)
+  })
+  hechos <- function(x) c(x[c("pedidos", "lineas")], x$ciclo)
+  actual <- hechos(puntual)
+  referencia <- hechos(segunda)
+  stopifnot(identical(names(actual), names(referencia)))
+  for (n in names(referencia)) {
+    d <- referencia[[n]]
+    esperado <- ordenar(d[id(d) == clave, , drop = FALSE])
+    observado <- actual[[n]]
+    # format() puede añadir ceros decimales según el resto de filas de la columna.
+    # Comparar solo campos numéricos nativos sin ese relleno, preservando códigos de texto.
+    quitar_ceros <- function(x) sub("[.]$", "", sub("([.][0-9]*?)0+$", "\\1", x, perl = TRUE))
+    for (campo in attr(observado, "numericas")) {
+      esperado[[campo]] <- quitar_ceros(esperado[[campo]])
+      observado[[campo]] <- quitar_ceros(observado[[campo]])
+    }
+    attr(observado, "numericas") <- NULL
+    if (!identical(ordenar(esperado), ordenar(observado))) {
+      stop("Persiste el conflicto en ", n, ". Se conserva el corte anterior.", call. = FALSE)
+    }
+  }
+  f$pedidos[id(f$pedidos) == clave, ] <- cabecera
+  f$pedidos <- ordenar(f$pedidos)
+  f
 }
