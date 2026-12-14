@@ -67,7 +67,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       return(invisible(previo$metadata))
     }
     fase <- "confirmación"
-    if (!identical(indice, indexar(extraer_corte()))) stop("Las dos lecturas no coinciden.")
+    confirmar(indice, indexar(extraer_corte()), plan, registrar)
   }
   if (!is.null(previo)) {
     comunes <- indice$comunes
