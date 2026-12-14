@@ -145,6 +145,9 @@ comparar_puntual <- function(esperado, observado, fuente, registrar = message, s
   b <- ordenar(observado)
   distintos <- names(a)[!vapply(names(a), function(k) identical(a[[k]], b[[k]]), logical(1))]
   if (length(distintos)) {
+    if (identical(fuente, "facturas_exterior") && identical(distintos, "FctSalXObl")) {
+      stop(errorCondition("Diferencia en facturas_exterior.FctSalXObl", class = "saldo_exterior_distinto"))
+    }
     conflicto(paste("Columnas distintas tras ordenar", paste(distintos, collapse = ", ")))
   }
   invisible(TRUE)
@@ -172,4 +175,17 @@ resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = messa
   f$lineas <- reemplazar(f$lineas, segunda$lineas)
   f$ciclo <- Map(reemplazar, f$ciclo, segunda$ciclo)
   f
+}
+
+# Conservar el formato del barrido histórico. Solo se admiten cambios del campo en disputa.
+actualizar_facturas <- function(segunda, claves, corte, leer = releer_facturas) {
+  previa <- segunda$ciclo$facturas_exterior
+  nueva <- withCallingHandlers(leer(corte), warning = function(w) stop("Advertencia al releer facturas."))
+  stopifnot(identical(lapply(previa, class), lapply(nueva, class)))
+  afectadas <- id(previa) %in% claves
+  seleccion <- nueva[id(nueva) %in% claves, , drop = FALSE]
+  campos <- setdiff(names(previa), "FctSalXObl")
+  stopifnot(identical(ordenar(previa[afectadas, campos, drop = FALSE]), ordenar(seleccion[campos])))
+  segunda$ciclo$facturas_exterior <- ordenar(rbind(previa[!afectadas, , drop = FALSE], seleccion))
+  segunda
 }

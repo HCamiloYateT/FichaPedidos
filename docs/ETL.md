@@ -138,3 +138,13 @@ Cuando cambian entre 26 y 2.000 pedidos elegibles, la confirmación usa listas I
 para cabeceras, líneas y las seis fuentes del ciclo. Se conservan las verificaciones de conteos y contenido.
 El umbral de 2.000 es inicial y debe contrastarse con los tiempos y planes de ejecución de SysCafe.
 Para comparar, revisar en el log la estrategia y los segundos de confirmación.
+
+## Diferencia aislada de FctSalXObl
+
+FctSalXObl proviene de la cabecera de factura exterior. El alias saldo corresponde a FctSal.
+Si únicamente difiere FctSalXObl al verificar pedidos, la ruta selectiva pasa a confirmación completa.
+Si la diferencia aparece al contrastar el segundo barrido con los pedidos, se permite una relectura
+de la consulta histórica de facturas exteriores para preservar el formato del lote. Solo se incorporan
+las filas de los pedidos en conflicto, tras comprobar que el resto de sus columnas permanece idéntico.
+Se vuelven a verificar los pedidos completos y se actualizan las firmas antes de publicar.
+Una diferencia persistente detiene el proceso. No se redondean saldos ni se registran importes en el log.
