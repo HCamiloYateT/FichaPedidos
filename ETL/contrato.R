@@ -59,8 +59,9 @@ normalizar <- function(f) {
   exigir(f$lineas, c("CiaCod", "PdcCod", "PdcLin", "LinNegCod", "PdcCan"))
   exigir(f$mercado, c("FechaActualizacion", .IND_CLAVES_CANON))
   stopifnot(nrow(f$pedidos) > 0, nrow(f$mercado) > 0, nrow(f$pyg) > 0,
-            all(f$lineas$LinNegCod == "20000"), setequal(id(f$pedidos), id(f$lineas)),
+            all(id(f$lineas) %in% id(f$pedidos)),
             setequal(names(f$ciclo), names(ciclo_obligatorio)))
+  f$lineas$LinNegCod <- as.character(f$lineas$LinNegCod)
   .dp_clave(f$pedidos, c("CiaCod", "PdcCod"), "cabeceras")
   .dp_clave(f$lineas, c("CiaCod", "PdcCod", "PdcLin"), "líneas")
   llaves <- .prod_id(id(f$lineas), f$lineas$PdcLin)
@@ -80,12 +81,16 @@ firma <- function(x) digest::digest(x, algo = "sha256", serializeVersion = 2)
 validar <- function(x) {
   m <- x$metadata
   x$metadata <- NULL
-  stopifnot(identical(m$version, 2L), inherits(m$corte, "Date"), identical(m$firma, firma(list(m$corte, x, m$indice))))
+  stopifnot(identical(m$version, 3L), inherits(m$corte, "Date"), identical(m$firma, firma(list(m$corte, x, m$indice))))
   p <- x$pedidos
   l <- x$lineas_pedido
   stopifnot(nrow(p) > 0, inherits(p$fecha_creacion, "Date"), is.double(l$cantidad),
-            identical(p$pedido_id, id(p)), all(l$LinNegCod == "20000"), setequal(l$pedido_id, p$pedido_id),
-            all(p$PerCod %in% x$clientes$PerCod), nrow(x$mercado_historico) > 0)
+            identical(p$pedido_id, id(p)), is.character(l$LinNegCod),
+            all(is.na(p$PerCod) | p$PerCod %in% x$clientes$PerCod), nrow(x$mercado_historico) > 0)
+  relacion <- ordenar(unique(l[c("pedido_id", "LinNegCod")]))
+  stopifnot(identical(relacion, x$pedidos_negocios))
+  vinculados <- .prod_id(x$margenes$pedido_id, x$margenes$LinNegCod)
+  stopifnot(all(vinculados %in% .prod_id(relacion$pedido_id, relacion$LinNegCod)))
   claves <- list(pedidos = "pedido_id", lineas_pedido = c("pedido_id", "PdcLin"), unidades = "UMeCod",
                  clientes = "PerCod", margenes = "margen_id", ciclo_pedido_eventos = "evento_id",
                  mercado_historico = "FechaActualizacion", offer_list = c("CiaCod", "fecha", "secuencia"))

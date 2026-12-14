@@ -12,7 +12,7 @@ Rscript DataPrep.R --mode=full
 
 initial rechaza un destino existente. full reconstruye explícitamente. Sin variable de ruta se usa /home/compartido/data/Pedidos.rds. No ejecutar allí sin aprobación de despliegue. Usar una ruta absoluta al script desde otro directorio.
 
-Se leen todas las líneas 20000 hasta el día local, sin límite inferior. Cada SELECT de SysCafe se contrasta con COUNT_BIG de la misma consulta. Esto aumenta la carga y puede rechazar un corte bajo actividad concurrente. No hay transacción entre consultas. Si NNOMCOM no existe, fijar FICHA_NOMCOM=NMARCOM tras verificar el catálogo. Un error de conexión detiene la ejecución.
+Se leen todas las cabeceras y sus líneas de cualquier negocio hasta el día local, sin límite inferior. Cada SELECT de SysCafe se contrasta con COUNT_BIG de la misma consulta. Esto aumenta la carga y puede rechazar un corte bajo actividad concurrente. No hay transacción entre consultas. Si NNOMCOM no existe, fijar FICHA_NOMCOM=NMARCOM tras verificar el catálogo. Un error de conexión detiene la ejecución.
 
 PyG usa CRM_PYG_LOTE_RDS o CRM_PYG_LOTE_XLSX, histórico compartido o CRMNALMARLOT según el orden documentado en Fuentes.md. La variante Excel conserva la selección de la hoja BASE más reciente del CRM. Usar el RDS consolidado para cubrir todo el histórico. Se exigen PyG y mercado no vacíos. El producto contiene tablas normalizadas, calidad en lineas_pedido y los campos de respaldo en pedidos y unidades, sin duplicar raw_* ni publicar datos de contacto.
 
@@ -22,9 +22,9 @@ Para recuperación, detener el programador y comprobar el respaldo en un proceso
 
 Pruebas sin bases ni datos de producción con Rscript tests/historico.R. Incluyen transformaciones, conteos por pedido, fallos, bloqueo, conservación del corte y relectura del respaldo. El simulador recorre las consultas sin validar su sintaxis frente al motor. Antes de operar, validar esquemas y cobertura, conciliación contra el CRM, recursos y acceso efectivo. No se configuró un servicio.
 
-## Reconstrucción selectiva · contrato físico v2
+## Reconstrucción selectiva · contrato físico v3
 
-Esta rama incluye el histórico del PR 2. Revisar primero ese PR. El nuevo corte incorpora metadata$indice y protege su contenido junto con las tablas y la fecha mediante SHA-256. Un corte de la etapa anterior sin índice requiere full explícito. El nombre v2 identifica la versión física de este ETL. Contrato.md describe el diseño preliminar del diagnóstico.
+Esta rama incluye el histórico del PR 2. Revisar primero ese PR. El nuevo corte incorpora metadata$indice y protege su contenido junto con las tablas y la fecha mediante SHA-256. Un corte de la etapa anterior sin índice requiere full explícito. El nombre v3 identifica la versión física de este ETL. Contrato.md describe el diseño preliminar del diagnóstico.
 
 ~~~bash
 Rscript DataPrep.R --mode=incremental
@@ -39,3 +39,9 @@ Rscript tests/volumen.R
 - Los logs cuentan grupos de pedido por fuente, no filas individuales de alta o baja dentro del grupo. metadata incluye las filas por fuente, la ventana de lectura conjunta, el número de pedidos reconstruidos y retirados. No se han certificado tiempos efectivos por motor. Usar los logs y el identificador de generación para auditar. Las ejecuciones estables no cambian la fecha de publicación.
 
 En R 4.5.0 se contrastaron once actualizaciones con full usando igualdad exacta de tablas, además de ausencia de cambios, recuperación y fallos. Con 1.000 pedidos sintéticos de una línea y ciclo disperso, la prueba local tardó 1,41 s en initial y 1,02 s al cambiar un pedido. Sin red ni bases. No extrapolar estos tiempos a OEAPP. Un proceso con actividad constante puede requerir una instantánea de lectura por motor antes de admitir la segunda comprobación.
+
+## Migración a todas las líneas
+
+Un archivo anterior, aunque contenga índices, necesita una reconstrucción explícita con Rscript DataPrep.R --mode=full. incremental rechaza versiones anteriores antes de consultar fuentes. Para un destino nuevo usar initial. El alcance ampliado depende de la cobertura de cada fuente. Un archivo PyG limitado a Diferenciados no aporta márgenes de otros negocios. Verificar la cobertura del archivo antes de operar. EXPOFFLL mantiene su alcance original de compañía 10, independiente de la selección de pedidos.
+
+Rscript tests/negocios.R comprueba pedidos mixtos, líneas sin clasificar, códigos nuevos, incorporación y retiro de Coproductos, ausencia de cliente y ambigüedad entre compañías. Contrasta las transformaciones incrementales con full.

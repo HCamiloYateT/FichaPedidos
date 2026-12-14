@@ -28,6 +28,7 @@ tablas <- c(d$catalogos[c("personas", "clientes", "ciudades", "paises", "puertos
 i <- 0L
 consulta <- function(bd, sql) {
   stopifnot(bd == "syscafe", startsWith(sql, "SELECT "))
+  stopifnot(!grepl("20000", sql, fixed = TRUE))
   i <<- i + 1L
   tablas[[i]]
 }

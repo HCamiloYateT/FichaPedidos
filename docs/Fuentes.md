@@ -8,21 +8,21 @@ racafeBD/R/01_base_datos.R conecta ConsultaSistema("syscafe", sql) a ContabRacaf
 
 Para **cada fila** de las matrices, el volumen histórico y la primera fecha disponible son desconocidos. Ninguna consulta demuestra una fecha de última modificación fiable, secuencia global monotónica, auditoría, CDC o registro de bajas. Las fechas citadas son de negocio. Los consecutivos identifican registros dentro de su contexto. La ausencia de evidencia en el código no descarta mecanismos en la base.
 
-H = CiaCod + PdcCod. L = H + PdcLin. Corte inclusivo en Bogotá con límite SQL anterior al día siguiente. No hay límite inferior ni filtro general de compañía en pedidos. Solo líneas 20000 y cabeceras que las contienen. Un pedido mixto no aporta sus otras líneas. El histórico reconstruye el estado disponible, no versiones pasadas de cada fila.
+H = CiaCod + PdcCod. L = H + PdcLin. Corte inclusivo en Bogotá con límite SQL anterior al día siguiente. No hay límite inferior ni filtro general de compañía en pedidos. El CRM original filtra 20000. FichaPedidos incluye todas las cabeceras al corte y todas sus líneas. El histórico reconstruye el estado disponible, no versiones pasadas de cada fila.
 
 ## SysCafe · hechos
 
 |Origen y líneas de consulta|Grano, campos y filtro adicional|Comparación propuesta e impacto|
 |---|---|---|
-|EXPPEDID 940–941|H, pd.*, PdcFecCre nula o hasta corte, existe línea elegible|Comparar por H. Recargar también destino anterior de cambios de cliente y reevaluar PyG|
-|EXPPEDI1 942–949|L, p1.*, LinNegCod 20000 y cabecera elegible|Comparar por L. Reconstruir H completo incluso si sale la última línea|
+|EXPPEDID 940–941|H, pd.*, PdcFecCre nula o hasta corte, incluso sin detalle|Comparar por H. Recargar también destino anterior de cambios de cliente y reevaluar PyG|
+|EXPPEDI1 942–949|L, p1.*, cualquier negocio y cabecera elegible|Comparar por L. Reconstruir H completo incluso si sale la última línea|
 |EXPCUALO 962–968|L por CLPdcCod/CLPdcLin, CLSucCod y CLLotCod. Asignación, producción, despacho, cantidades, estado, instrucción y envío|Comparar multiconjunto por L. Invalidar transporte, factura exterior por lote y eventos|
 |EXPCUAEM 969–980|L por CEPdcCod/CEPdcLin, CEAnoEmb y CECns. e.*, preparación, fechas, buque, puertos, reserva, lotes, guía, pago registrado|Comparar por L. Recalcular preparación de línea, vínculos y logística|
 |FCTFACCA 950–951, 981–985|L, FctPrf y FctNum, h.*, FctFec hasta corte. Anulación, estados, kg, valor, saldo y vencimiento|Revisar todas las cabeceras del mismo número y compañía, incluso fuera del subconjunto cambiado|
 |FCTFACC2 986–995|d.*, FctSucCod, FctLot, kg, valor, anulación y cierre. Join por compañía y número. Se excluyen prefijos o pedidos ambiguos. Si hay varias líneas debe resolver EXPCUALO sin conflicto|Comparar grupo completo de factura y lote. Rehacer atribución y cierres|
 |FCTFACN1 957–960, 996–998|L, FcnPrf, FcnNum, FcnLot, FcnSucCod, kg, valor y anulación|Comparar detalle por factura y reconstruir todos sus pedidos|
 |FCTFACNA 957–960|LEFT JOIN por compañía, prefijo y número. FcnFec nula o hasta corte, FcnEtd|Cruzar cabeceras cambiadas con detalle anterior y actual. Preservar detalles sin cabecera|
-|TESHCARE 999–1006|L por TCEPdcRef/TCEPdcLin, 20000, PerCod igual a CliNit, TCEFch hasta corte. Tipo, factura, moneda, saldo, valor y vencimiento|Comparar todas las observaciones de L. Recalcular cartera, sin inferir movimientos de pago|
+|TESHCARE 999–1006|L por TCEPdcRef/TCEPdcLin, negocio coincidente, PerCod igual a CliNit, TCEFch hasta corte. Tipo, factura, moneda, saldo, valor y vencimiento|Comparar todas las observaciones de L. Recalcular cartera, sin inferir movimientos de pago|
 |EXPOFFLL 930–938|CiaCod 10, OffLisFec hasta corte y OffLisSec. Sacos, calidad, embarque, precio y notas|Comparar por compañía, día y secuencia. Reevaluar desde la fecha alterada hasta la próxima oferta aplicable|
 
 ## Catálogos · consulta completa por corte
@@ -38,7 +38,7 @@ DataPrep.R 910–924 y 1016–1064. Sin fecha de cambio proyectada. Comparar cla
 |NPUERTOS|PaiCod + PueCod|PueNom de origen y destino|
 |NMARCAS|MrcCod|MrcNom en línea|
 |NTIPPROD|CiaCod + LinProCod|LinProNom de producto|
-|NLINEANE|CiaCod + LinNegCod|LinNegNom, filtro 20000|
+|NLINEANE|CiaCod + LinNegCod|LinNegNom, sin filtro|
 |NUNIMEDI|UMeCod|UMeNom, UMeFac, UMeSgl. Recalcular factores y totales|
 |NPREPARA|CodPre|NomPre, MrcCla. Preparación de línea o embarque|
 |NFORPAG|ForPagCod|ForPagNom, ForPagFrf, ForPagPlz en cabecera|
@@ -49,7 +49,7 @@ DataPrep.R 910–924 y 1016–1064. Sin fecha de cambio proyectada. Comparar cla
 |Origen|Grano y reglas|Estrategia|
 |---|---|---|
 |CRMINDICADORES, MySQL|APP/misc/modules/indicadores_mercado/datos.R 197 y trazabilidad.R 272–286, 426. SELECT * sin filtro. FechaActualizacion y 16 claves de .IND_CLAVES_CANON|Leer completo en ETL, comparar por día y columna. Cambios históricos afectan ventanas posteriores. No usar FechaActualizacion como cursor|
-|PyG por lote|DataPrep.R 800–888, 1314–1339. CRM_PYG_LOTE_RDS, luego CRM_PYG_LOTE_XLSX. Sin rutas explícitas, pyglote_historico.rds en el directorio compartido PyGLote si existe, si no CRMNALMARLOT MySQL con LINNEG 20000|Fijar el origen por ejecución. Verificar archivo estable, firma completa y esquema, o comparar consulta completa. Reprocesar pedidos vinculados antes y después. No cambiar de fuente ante error|
+|PyG por lote|DataPrep.R 800–888, 1314–1339. CRM_PYG_LOTE_RDS, luego CRM_PYG_LOTE_XLSX. Sin rutas explícitas, pyglote_historico.rds en el directorio compartido PyGLote si existe, si no CRMNALMARLOT MySQL sin filtro de negocio|Fijar el origen por ejecución. Verificar archivo estable, firma completa y esquema, o comparar consulta completa. Reprocesar pedidos vinculados antes y después. No cambiar de fuente ante error|
 |CRM_LOTES_PRODUCTOS_CSV|Opcional, UTF-8. CiaCod, CLPdcCod, CLPdcLin, CLLotCod, CLLinNegCo 20000 y SacosAsignados. Atribución certificada de productos|Comparar archivo completo si se incluye. No sustituye EXPCUALO. Queda fuera del mínimo de la ficha|
 
 ## Incremental propuesto
