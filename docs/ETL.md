@@ -72,7 +72,7 @@ catalogo_comercial(function(sql) consultar("syscafe", sql))
 
 ## Optimización del incremental v3
 
-Se mantiene la lectura histórica inicial de todos los pedidos. En el mismo día, con 1 a 25 pedidos afectados,
+Se mantiene la lectura histórica inicial de todos los pedidos. En el mismo día, con 1 a 2.000 pedidos afectados,
 claves aptas para SQL, sin bajas de cabecera ni cambios comunes, la segunda lectura consulta únicamente esos
 pedidos completos y vuelve a comprobar catálogos, ofertas y mercado. Si hay discrepancias se conserva el corte.
 Para usar dos barridos ante cambios se puede ejecutar
@@ -100,7 +100,7 @@ La primera lectura define el corte candidato. La segunda comprueba todas las fue
 
 El índice v3 se mantiene. Reintentar con incremental sobre el mismo archivo. La prueba Rscript tests/concurrencia.R compara ambos ciclos contra full y simula conflictos. Sigue habiendo dos barridos si hay cambios, sin instantánea entre motores. Medir la duración antes de programar el servicio.
 
-Si hay entre 1 y 25 pedidos en conflicto presentes en ambas lecturas y las fuentes comunes permanecen estables, se vuelven a consultar conjuntamente por compañía y número. El límite de 25 acota la longitud del predicado SQL. Se verifican cabeceras, líneas y las seis fuentes del ciclo, incluidos embarques. Solo si todas coinciden con el segundo barrido se sustituyen los pedidos completos, se actualizan las firmas y conteos y se recalcula el plan. Los pedidos ajenos a la confirmación conservan su primera versión. Una baja de cabecera en disputa, más de 25 conflictos o una nueva discrepancia interrumpen la publicación. Este tratamiento de conflictos corresponde a la ruta de dos barridos completos. No existe una transacción global entre fuentes.
+Si hay entre 1 y 25 pedidos en conflicto presentes en ambas lecturas y las fuentes comunes permanecen estables, se vuelven a consultar conjuntamente por compañía y número. El límite de 25 se aplica a la resolución de conflictos entre barridos. Se verifican cabeceras, líneas y las seis fuentes del ciclo, incluidos embarques. Solo si todas coinciden con el segundo barrido se sustituyen los pedidos completos, se actualizan las firmas y conteos y se recalcula el plan. Los pedidos ajenos a la confirmación conservan su primera versión. Una baja de cabecera en disputa, más de 25 conflictos o una nueva discrepancia interrumpen la publicación. Este tratamiento de conflictos corresponde a la ruta de dos barridos completos. No existe una transacción global entre fuentes.
 
 ## Cobertura anual
 
@@ -124,3 +124,12 @@ Si persiste la discrepancia, revisar el mensaje de consola o el log diario. Indi
 Las consultas completa y puntual incluyen representaciones auxiliares en texto de CEFecEnvCe, CEFecEnvFa y CEPdcMPFec con estilo SQL Server 126. Los alias auxiliares evitan la detección automática de fechas por nombre de racafeBD. Se restauran las tres columnas y sus dos alias de presentación antes de calcular firmas y se eliminan las proyecciones auxiliares. Se conserva el texto de campos que ya son cadenas, sujeto a la limpieza corporativa. Los campos de presentación siguen pasando por .dp_fecha_ciclo.
 
 El primer incremental puede detectar cambios de representación en embarques antiguos y reconstruir más pedidos. Se mantiene el contrato v3. Rscript tests/fechas_embarques.R prueba el adaptador con respuestas simuladas, incluyendo contenido mixto, nulos y una diferencia real de milisegundos.
+
+## Renumeración de embarques
+
+CECns alimenta consecutivo y participa en la detección de claves repetidas por pedido, línea y año.
+Se incluyen ambos campos en las firmas. registro_id se vuelve a asignar tras ordenar el resultado.
+Cuando cambian entre 26 y 2.000 pedidos elegibles, la confirmación usa listas IN separadas por compañía
+para cabeceras, líneas y las seis fuentes del ciclo. Se conservan las verificaciones de conteos y contenido.
+El umbral de 2.000 es inicial y debe contrastarse con los tiempos y planes de ejecución de SysCafe.
+Para comparar, revisar en el log la estrategia y los segundos de confirmación.

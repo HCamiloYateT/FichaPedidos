@@ -196,13 +196,27 @@ leer_hechos <- function(limite, leer, fecha_sql) {
   list(pedidos = pedidos, lineas = lineas, ciclo = ciclo)
 }
 
-releer_pedido <- function(corte, cabecera, consulta = consultar) {
-  stopifnot(nrow(cabecera) >= 1L, nrow(cabecera) <= 25L, !anyDuplicated(id(cabecera)))
+limite_selectivo <- 2000L
+
+predicado_pedidos <- function(cabecera) {
+  stopifnot(nrow(cabecera) >= 1L, nrow(cabecera) <= limite_selectivo, !anyDuplicated(id(cabecera)))
   claves <- c(cabecera$CiaCod, cabecera$PdcCod)
   if (anyNA(claves) || !all(grepl("^[A-Za-z0-9_-]+$", claves))) stop("Clave no apta para consulta puntual.")
+  if (nrow(cabecera) <= 25L) {
+    pares <- sprintf("(pd.CiaCod = '%s' AND pd.PdcCod = '%s')", cabecera$CiaCod, cabecera$PdcCod)
+  } else {
+    # Mantener la asociación compañía-pedido incluso cuando se repite un número entre compañías.
+    grupos <- split(as.character(cabecera$PdcCod), as.character(cabecera$CiaCod))
+    pares <- vapply(names(grupos), function(cia) {
+      sprintf("(pd.CiaCod = '%s' AND pd.PdcCod IN ('%s'))", cia, paste(grupos[[cia]], collapse = "','"))
+    }, character(1))
+  }
+  paste0("(", paste(pares, collapse = " OR "), ")")
+}
+
+releer_pedido <- function(corte, cabecera, consulta = consultar) {
   fecha <- format(corte + 1, "%Y%m%d")
-  pares <- sprintf("(pd.CiaCod = '%s' AND pd.PdcCod = '%s')", cabecera$CiaCod, cabecera$PdcCod)
-  limite <- paste0("(", paste(pares, collapse = " OR "), ") AND ",
+  limite <- paste0(predicado_pedidos(cabecera), " AND ",
                    "(pd.PdcFecCre IS NULL OR pd.PdcFecCre < CONVERT(date, '", fecha, "', 112))")
   leer <- function(sql) {
     bruto <- consulta("syscafe", sql)
