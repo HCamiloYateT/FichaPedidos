@@ -209,6 +209,7 @@ firmas_confirmacion <- function(a, b, firmas, fuente, registrar) {
     # Comparar bytes y codificación sin convertir números o fechas.
     ex <- Encoding(x)
     ey <- Encoding(y)
+    if (identical(ex, ey) && identical(x, y)) next
     Encoding(x) <- Encoding(y) <- "bytes"
     distintas <- distintas | ex != ey | xor(is.na(x), is.na(y)) | (!is.na(x) & !is.na(y) & x != y)
   }
