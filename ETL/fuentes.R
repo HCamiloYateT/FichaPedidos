@@ -127,10 +127,10 @@ consultar_mysql <- function(tabla) {
   datos
 }
 
-leer_hechos <- function(limite, leer, fecha_sql, solo_facturas = FALSE) {
+leer_hechos <- function(limite, leer, fecha_sql, solo_fuente = NULL) {
   enlace <- "p1.CiaCod = pd.CiaCod AND p1.PdcCod = pd.PdcCod"
-  pedidos <- if (!solo_facturas) leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite))
-  lineas <- if (!solo_facturas) leer(paste("SELECT p1.* FROM EXPPEDI1 p1 WHERE EXISTS (SELECT 1 FROM EXPPEDID pd WHERE",
+  pedidos <- if (is.null(solo_fuente)) leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite))
+  lineas <- if (is.null(solo_fuente)) leer(paste("SELECT p1.* FROM EXPPEDI1 p1 WHERE EXISTS (SELECT 1 FROM EXPPEDID pd WHERE",
                        enlace, "AND", paste0(limite, ")")))
   desde_linea <- function(compania, pedido, linea, negocio = NULL) {
     paste("EXISTS (SELECT 1 FROM EXPPEDI1 p1 INNER JOIN EXPPEDID pd",
@@ -201,7 +201,10 @@ leer_hechos <- function(limite, leer, fecha_sql, solo_facturas = FALSE) {
       "AND EXISTS (SELECT 1 FROM EXPPEDID p WHERE p.CiaCod = c.CiaCod AND p.PdcCod = c.TCEPdcRef",
       "AND p.CliNit = c.PerCod) AND c.TCEFch < CONVERT(date,", paste0("'", fecha_sql, "', 112)")))
 
-  if (solo_facturas) return(leer(consultas$facturas_exterior))
+  if (!is.null(solo_fuente)) {
+    stopifnot(solo_fuente %in% c("facturas_exterior", "cartera_pedidos"))
+    return(leer(consultas[[solo_fuente]]))
+  }
   ciclo <- lapply(consultas, leer)
   list(pedidos = pedidos, lineas = lineas, ciclo = ciclo)
 }
@@ -239,8 +242,13 @@ releer_pedido <- function(corte, cabecera, consulta = consultar) {
   leer_hechos(limite, leer, fecha)
 }
 
-releer_facturas <- function(corte, consulta = consultar) {
+releer_fuente <- function(corte, fuente, consulta = consultar) {
   fecha <- format(corte + 1, "%Y%m%d")
   limite <- paste0("(pd.PdcFecCre IS NULL OR pd.PdcFecCre < CONVERT(date, '", fecha, "', 112))")
-  leer_hechos(limite, function(sql) .dp_resultado_sql(consulta, sql), fecha, solo_facturas = TRUE)
+  leer_hechos(limite, function(sql) .dp_resultado_sql(consulta, sql), fecha, solo_fuente = fuente)
+}
+
+
+releer_facturas <- function(corte, consulta = consultar) {
+  releer_fuente(corte, "facturas_exterior", consulta)
 }
