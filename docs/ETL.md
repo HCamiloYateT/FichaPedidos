@@ -148,3 +148,16 @@ de la consulta histórica de facturas exteriores para preservar el formato del l
 las filas de los pedidos en conflicto, tras comprobar que el resto de sus columnas permanece idéntico.
 Se vuelven a verificar los pedidos completos y se actualizan las firmas antes de publicar.
 Una diferencia persistente detiene el proceso. No se redondean saldos ni se registran importes en el log.
+
+## Firmas en la confirmación completa
+
+El primer barrido conserva el índice histórico completo. En el segundo se comparan todas las filas de
+cada fuente de pedidos con las del primero. Si coinciden columnas, cantidad y secuencia de pedidos,
+y los campos son texto sin atributos, se comprueban bytes, codificación y valores ausentes por columna.
+Solo se recalculan las firmas de los pedidos con alguna diferencia, incluyendo todas sus filas.
+Si las filas pierden la alineación o cambia la estructura, se recalcula la fuente completa.
+Las firmas reutilizadas proceden exclusivamente del primer barrido de esa misma ejecución.
+Se siguen detectando cambios posteriores en pedidos ajenos al conjunto confirmado.
+
+El log separa segunda extracción y segundo índice. Ambos tiempos forman parte de segundos confirmación.
+La publicación y el formato v3 permanecen iguales.
