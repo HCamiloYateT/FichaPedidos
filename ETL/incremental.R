@@ -119,7 +119,7 @@ comparar_puntual <- function(esperado, observado, fuente, registrar = message, s
   if (nrow(esperado) != nrow(observado)) {
     if (selectiva) {
       texto <- sprintf("Filas distintas en %s. Primera lectura %d, selectiva %d.", fuente, nrow(esperado), nrow(observado))
-      stop(errorCondition(texto, class = "filas_selectivas"))
+      stop(errorCondition(texto, class = "filas_selectivas", fuente = fuente))
     }
     conflicto(sprintf("Filas del segundo barrido y de la verificación puntual: %d y %d",
                       nrow(esperado), nrow(observado)))

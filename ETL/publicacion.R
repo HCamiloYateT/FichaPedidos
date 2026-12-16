@@ -105,6 +105,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       !anyNA(claves) && all(grepl("^[A-Za-z0-9_-]+$", claves))
     t <- proc.time()
     intento_selectivo <- puntual
+    solo_cartera <- FALSE
     if (puntual) {
       registrar("confirmación selectiva", length(plan$ids))
       if (!identical(indice$comunes, extraer_corte(TRUE))) stop("Fuentes comunes inestables. Se conserva el corte.")
@@ -116,15 +117,31 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
         },
         filas_selectivas = function(e) {
           registrar(conditionMessage(e))
+          if (identical(e$fuente, "cartera_pedidos")) return("cartera")
           message(conditionMessage(e), " Se repetirá la lectura completa y la verificación puntual.")
           FALSE
         }
       )
+      solo_cartera <- identical(puntual, "cartera")
     }
-    if (!puntual) {
-      registrar("confirmación completa")
-      segunda <- medir("segunda extracción", extraer_corte())
-      verificacion <- medir("segundo índice", indexar_confirmacion(f, segunda, indice, registrar))
+    if (!isTRUE(puntual)) {
+      if (solo_cartera) {
+        registrar("confirmación de cartera y pedidos completos", length(plan$ids))
+        segunda <- f
+        segunda$ciclo$cartera_pedidos <- medir("relectura cartera", withCallingHandlers(
+          releer_fuente(corte, "cartera_pedidos"),
+          warning = function(w) stop("Advertencia al releer cartera. Se conserva el corte anterior.")
+        ))
+        segunda <- normalizar(segunda)
+        verificacion <- indice
+        cartera <- segunda$ciclo$cartera_pedidos
+        verificacion$esquema$cartera_pedidos <- lapply(cartera, class)
+        verificacion$grupos$cartera_pedidos <- por_pedido(cartera)
+      } else {
+        registrar("confirmación completa")
+        segunda <- medir("segunda extracción", extraer_corte())
+        verificacion <- medir("segundo índice", indexar_confirmacion(f, segunda, indice, registrar))
+      }
       conflicto <- confirmar(indice, verificacion, plan, registrar, puntual = is.function(releer))
       if (intento_selectivo) {
         # Reconfirmar todo el conjunto original, incluso si ambos barridos coinciden.
