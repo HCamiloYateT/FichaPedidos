@@ -112,8 +112,8 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     }
     if (!puntual) {
       registrar("confirmación completa")
-      segunda <- extraer_corte()
-      verificacion <- indexar(segunda)
+      segunda <- medir("segunda extracción", extraer_corte())
+      verificacion <- medir("segundo índice", indexar_confirmacion(f, segunda, indice, registrar))
       conflicto <- confirmar(indice, verificacion, plan, registrar, puntual = is.function(releer))
       if (intento_selectivo) {
         # Reconfirmar todo el conjunto original, incluso si ambos barridos coinciden.

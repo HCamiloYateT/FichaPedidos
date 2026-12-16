@@ -189,3 +189,48 @@ actualizar_facturas <- function(segunda, claves, corte, leer = releer_facturas) 
   segunda$ciclo$facturas_exterior <- ordenar(rbind(previa[!afectadas, , drop = FALSE], seleccion))
   segunda
 }
+
+# Reutilización limitada a dos lecturas normalizadas de la misma ejecución.
+firmas_confirmacion <- function(a, b, firmas, fuente, registrar) {
+  simples <- function(d) all(vapply(d, function(x) is.character(x) && is.null(attributes(x)), logical(1)))
+  if (!identical(names(a), names(b)) || nrow(a) != nrow(b) || !simples(a) || !simples(b)) {
+    registrar("reindexación completa", fuente)
+    return(por_pedido(b))
+  }
+  claves <- id(b)
+  if (!identical(id(a), claves)) {
+    registrar("realineación completa", fuente)
+    return(por_pedido(b))
+  }
+  distintas <- rep(FALSE, nrow(b))
+  for (campo in names(b)) {
+    x <- a[[campo]]
+    y <- b[[campo]]
+    # Comparar bytes y codificación sin convertir números o fechas.
+    ex <- Encoding(x)
+    ey <- Encoding(y)
+    Encoding(x) <- Encoding(y) <- "bytes"
+    distintas <- distintas | ex != ey | xor(is.na(x), is.na(y)) | (!is.na(x) & !is.na(y) & x != y)
+  }
+  cambios <- unique(claves[distintas])
+  registrar("firmas", fuente, "reutilizadas", length(firmas) - length(cambios), "recalculadas", length(cambios))
+  if (length(cambios)) {
+    nuevas <- por_pedido(b[claves %in% cambios, , drop = FALSE])
+    stopifnot(setequal(names(nuevas), cambios))
+    firmas[names(nuevas)] <- nuevas
+  }
+  firmas
+}
+
+indexar_confirmacion <- function(f, segunda, indice, registrar) {
+  hechos <- function(x) c(x[c("pedidos", "lineas")], x$ciclo)
+  a <- hechos(f)
+  b <- hechos(segunda)
+  stopifnot(identical(names(a), names(b)))
+  grupos <- indice$grupos
+  for (n in names(b)) {
+    grupos[[n]] <- firmas_confirmacion(a[[n]], b[[n]], grupos[[n]], n, registrar)
+  }
+  list(grupos = grupos, comunes = indexar_comunes(segunda),
+       esquema = lapply(b, function(d) lapply(d, class)))
+}
