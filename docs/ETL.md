@@ -126,7 +126,7 @@ Si persiste la discrepancia, revisar el mensaje de consola o el log diario. Indi
 
 ### Fechas de EXPCUAEM
 
-Las consultas completa y puntual incluyen representaciones auxiliares en texto de CEFecEnvCe, CEFecEnvFa y CEPdcMPFec con estilo SQL Server 126. Los alias auxiliares evitan la detección automática de fechas por nombre de racafeBD. Se restauran las tres columnas y sus dos alias de presentación antes de calcular firmas y se eliminan las proyecciones auxiliares. Se conserva el texto de campos que ya son cadenas, sujeto a la limpieza corporativa. Los campos de presentación siguen pasando por .dp_fecha_ciclo.
+Las consultas completa y puntual incluyen representaciones auxiliares en texto de CEFecEnvCe, CEFecEnvFa, CEFecEntFa, CEFecPago y CEPdcMPFec con estilo SQL Server 126. Los alias auxiliares evitan la detección automática de fechas por nombre de racafeBD. Se restauran las cinco columnas y sus cuatro alias de presentación antes de calcular firmas y se eliminan las proyecciones auxiliares. Se conserva el texto de campos que ya son cadenas, sujeto a la limpieza corporativa. Los campos de presentación siguen pasando por .dp_fecha_ciclo.
 
 El primer incremental puede detectar cambios de representación en embarques antiguos y reconstruir más pedidos. Se mantiene el contrato v3. Rscript tests/fechas_embarques.R prueba el adaptador con respuestas simuladas, incluyendo contenido mixto, nulos y una diferencia real de milisegundos.
 
