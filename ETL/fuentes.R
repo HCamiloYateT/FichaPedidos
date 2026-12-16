@@ -85,6 +85,11 @@ fechas_embarques <- function(datos) {
   datos
 }
 
+medir_consulta <- function(etiqueta, expr) {
+  medir <- getOption("FichaPedidos.medir")
+  if (is.function(medir)) medir(paste("consulta", etiqueta), expr) else force(expr)
+}
+
 consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
   desde <- regexpr(" FROM ", sql, fixed = TRUE)[1L]
   origen <- if (desde < 0L) "NNOMCOM/NMARCOM" else sub(" .*", "", substring(sql, desde + 6L))
@@ -92,7 +97,7 @@ consultar <- function(bd, sql, ejecutar_sql = racafeBD::ConsultaSistema) {
   solicitar <- function(sentencia, paso) {
     etiqueta <- paste0("[SysCafe | ", origen, " | ", paso, "]")
     message(etiqueta)
-    tryCatch(ejecutar_sql(bd, sentencia), error = function(e) {
+    tryCatch(medir_consulta(etiqueta, ejecutar_sql(bd, sentencia)), error = function(e) {
       stop(paste(etiqueta, conditionMessage(e)), call. = FALSE)
     })
   }
@@ -116,8 +121,8 @@ consultar_mysql <- function(tabla) {
   sql <- switch(tabla, CRMINDICADORES = "SELECT COUNT(*) AS total FROM CRMINDICADORES",
                 CRMNALMARLOT = "SELECT COUNT(*) AS total FROM CRMNALMARLOT",
                 stop("Fuente desconocida."))
-  datos <- racafeBD::CargarDatos(tabla)
-  total <- racafeBD::Consulta(sql)
+  datos <- medir_consulta(paste("MySQL", tabla, "lectura"), racafeBD::CargarDatos(tabla))
+  total <- medir_consulta(paste("MySQL", tabla, "conteo"), racafeBD::Consulta(sql))
   if (!is.data.frame(datos) || !isTRUE(as.numeric(total[[1]]) == nrow(datos))) stop("Lectura MySQL incompleta.")
   datos
 }

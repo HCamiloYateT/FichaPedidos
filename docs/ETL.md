@@ -161,3 +161,15 @@ Se siguen detectando cambios posteriores en pedidos ajenos al conjunto confirmad
 
 El log separa segunda extracción y segundo índice. Ambos tiempos forman parte de segundos confirmación.
 La publicación y el formato v3 permanecen iguales.
+
+## Tiempos del incremental
+
+Cada etapa medida registra segundos transcurridos y cpu (usuario más sistema del proceso R).
+Las consultas de SysCafe y MySQL distinguen lectura, conteo y, cuando aplica, metadatos.
+Incluyen conexión, transferencia y trabajo del cliente en la llamada corporativa. No equivalen
+al tiempo del motor SQL. Las consultas están incluidas en sus respectivas etapas y la segunda
+extracción y el segundo índice están incluidos en confirmación. Evitar sumar tiempos anidados.
+
+Para comparar ejecuciones, comprobar el día del corte anterior, los catálogos modificados,
+la estrategia de confirmación y la cantidad de pedidos reconstruidos. Un cambio de día exige
+reconstruir todo por las fechas que pueden pasar a ser visibles.

@@ -28,11 +28,18 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
   token <- paste(format(inicio, "%Y%m%dT%H%M%OS6"), Sys.getpid(), sep = "-")
   log <- paste0(ruta, ".", format(inicio, "%Y%m%d"), ".log")
   registrar <- function(...) cat(token, modo, format(Sys.time()), ..., "\n", file = log, append = TRUE)
+  tiempos <- function(etapa, t) {
+    delta <- proc.time() - t
+    registrar("segundos", etapa, delta[["elapsed"]], "cpu", sum(delta[1:2]))
+  }
   medir <- function(etapa, expr) {
-    t <- proc.time()[["elapsed"]]
-    on.exit(registrar("segundos", etapa, proc.time()[["elapsed"]] - t))
+    force(etapa)
+    t <- proc.time()
+    on.exit(tiempos(etapa, t))
     force(expr)
   }
+  opciones <- options(FichaPedidos.medir = medir)
+  on.exit(options(opciones), add = TRUE)
   estado <- "fallo"
   fase <- "inicio"
   registrar("inicio")
@@ -43,7 +50,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
   if (modo == "incremental") {
     fase <- "lectura"
     if (!file.exists(ruta)) stop("Falta el corte. Ejecutar initial explícitamente.")
-    previo <- tryCatch(readRDS(ruta), error = function(e) stop("Corte ilegible. Revisar respaldo."))
+    previo <- tryCatch(medir("lectura RDS", readRDS(ruta)), error = function(e) stop("Corte ilegible. Revisar respaldo."))
     if (!is.list(previo)) stop("Estructura inválida.")
     if (is.null(previo$metadata$indice)) stop("Corte sin índice. Ejecutar full explícitamente.")
     if (!identical(previo$metadata$version, 3L)) stop("Cambió la cobertura. Ejecutar --mode=full explícitamente.")
@@ -78,6 +85,10 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
   fase <- "transformación"
   indice <- medir("índice", indexar(f))
   plan <- comparar(indice, previo, corte)
+  if (plan$global && !is.null(previo)) {
+    registrar("reconstrucción global", "cambio de día", corte != previo$metadata$corte,
+              "corte anterior", as.character(previo$metadata$corte))
+  }
   registrar("pedidos a reconstruir", length(plan$ids), "retirados", length(plan$bajas))
   for (n in names(plan$cambios)) registrar(n, "grupos altas bajas cambios", lengths(plan$cambios[[n]]))
   if (!is.null(previo)) {
@@ -92,7 +103,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       length(plan$ids) %in% seq_len(limite_selectivo) && identical(indice$comunes, previo$metadata$indice$comunes) &&
       setequal(plan$ids, unlist(plan$cambios, use.names = FALSE)) &&
       !anyNA(claves) && all(grepl("^[A-Za-z0-9_-]+$", claves))
-    t <- proc.time()[["elapsed"]]
+    t <- proc.time()
     intento_selectivo <- puntual
     if (puntual) {
       registrar("confirmación selectiva", length(plan$ids))
@@ -163,7 +174,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       rm(segunda)
     }
     fin_lectura <- Sys.time()
-    registrar("segundos confirmación", proc.time()[["elapsed"]] - t)
+    tiempos("confirmación", t)
   }
   if (!is.null(previo)) {
     comunes <- indice$comunes
@@ -175,7 +186,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
                      modo = modo, corte = corte, filas = filas,
                      fuentes = c(syscafe = f$nombres, PYG = f$origen, mercado = "CRMINDICADORES"),
                      indice = indice, reconstruidos = length(plan$ids), retirados = length(plan$bajas),
-                     firma = firma(list(corte, x, indice)))
+                     firma = medir("firma final", firma(list(corte, x, indice))))
   fase <- "publicación"
   medir("publicación", publicar(x, ruta, escribir))
   guardar_cache()
