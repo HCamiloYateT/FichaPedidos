@@ -99,8 +99,11 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     }
     fase <- "confirmación"
     claves <- c(f$pedidos$CiaCod[id(f$pedidos) %in% plan$ids], f$pedidos$PdcCod[id(f$pedidos) %in% plan$ids])
+    sin_personas <- names(indice$comunes) != "personas"
+    comunes_estables <- identical(indice$comunes[sin_personas], previo$metadata$indice$comunes[sin_personas])
+    if (isTRUE(plan$personas) && !plan$global) registrar("actualización de razones sociales")
     puntual <- corporativo && selectiva && is.function(releer) && !plan$global && !length(plan$bajas) &&
-      length(plan$ids) %in% seq_len(limite_selectivo) && identical(indice$comunes, previo$metadata$indice$comunes) &&
+      (length(plan$ids) > 0L || isTRUE(plan$personas)) && length(plan$ids) <= limite_selectivo && comunes_estables &&
       setequal(plan$ids, unlist(plan$cambios, use.names = FALSE)) &&
       !anyNA(claves) && all(grepl("^[A-Za-z0-9_-]+$", claves))
     t <- proc.time()
@@ -109,7 +112,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
     if (puntual) {
       registrar("confirmación selectiva", length(plan$ids))
       if (!identical(indice$comunes, extraer_corte(TRUE))) stop("Fuentes comunes inestables. Se conserva el corte.")
-      puntual <- tryCatch(
+      if (length(plan$ids)) puntual <- tryCatch(
         resolver_pedidos(f, f, plan$ids, corte, releer, registrar, solo_verificar = TRUE),
         saldo_exterior_distinto = function(e) {
           registrar(conditionMessage(e), "paso a confirmación completa")

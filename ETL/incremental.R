@@ -29,16 +29,21 @@ comparar <- function(indice, previo, corte) {
   cambios <- Map(comparar_grupos, antes$grupos, indice$grupos)
   afectados <- unique(unlist(cambios, use.names = FALSE))
   # Una dimensión común puede alterar pedidos históricos y el corte enmascara fechas futuras.
-  catalogos <- setdiff(names(indice$comunes), c("mercado", "ofertas", "pyg"))
+  # NPERSONA solo alimenta clientes$PerRazSoc. Comparar por posición por el doble "nombres" de v3.
+  catalogos <- !names(indice$comunes) %in% c("mercado", "ofertas", "pyg", "personas")
+  personas <- !identical(antes$comunes["personas"], indice$comunes["personas"])
   global <- !identical(antes$comunes[catalogos], indice$comunes[catalogos]) || corte != previo$metadata$corte
   list(ids = if (global) ids else intersect(ids, afectados), bajas = cambios$pedidos$bajas,
-       cambios = cambios, global = global)
+       cambios = cambios, global = global, personas = personas)
 }
 
 reconstruir <- function(f, corte, previo, plan) {
   if (plan$global) return(finalizar(transformar(f, corte), f, corte))
   ids <- plan$ids
   base <- previo[c("clientes", "unidades", "pedidos", "lineas_pedido", names(f$ciclo))]
+  if (isTRUE(plan$personas)) {
+    base$clientes$PerRazSoc <- .dp_catalogo_valor(base$clientes$PerCod, f$catalogos$personas, "PerCod", "PerRazSoc")
+  }
   quitar <- c(ids, plan$bajas)
   if (length(ids)) {
     filtrar <- function(d) d[id(d) %in% ids, , drop = FALSE]
