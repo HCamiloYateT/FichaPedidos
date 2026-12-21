@@ -133,6 +133,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
       if (!identical(indice$comunes, extraer_corte(TRUE))) stop("Fuentes comunes inestables. Se conserva el corte.")
       if (length(plan$ids)) puntual <- tryCatch(
         resolver_pedidos(f, f, plan$ids, corte, releer, registrar, solo_verificar = TRUE),
+        cabecera_distinta = function(e) FALSE,
         saldo_exterior_distinto = function(e) {
           registrar(conditionMessage(e), "paso a confirmación completa")
           FALSE
@@ -175,7 +176,16 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
         registrar(fase)
         message("Verificando pedidos completos en SysCafe: ", length(conflicto))
         resuelto <- tryCatch(resolver_pedidos(f, segunda, conflicto, corte, releer, registrar),
+                             cabecera_distinta = function(e) e,
                              saldo_exterior_distinto = function(e) NULL)
+        if (inherits(resuelto, "cabecera_distinta")) {
+          if (!corporativo) stop(resuelto)
+          registrar("relectura de cabeceras", length(conflicto))
+          segunda <- actualizar_cabeceras(segunda, conflicto, corte, resuelto$campos)
+          verificacion$grupos$pedidos <- por_pedido(segunda$pedidos)
+          resuelto <- tryCatch(resolver_pedidos(f, segunda, conflicto, corte, releer, registrar),
+            cabecera_distinta = function(e) stop(conditionMessage(e), ". Se conserva el corte anterior."))
+        }
         if (is.null(resuelto)) {
           if (!corporativo) stop("Conflicto en facturas_exterior.FctSalXObl")
           registrar("relectura de facturas por diferencia en FctSalXObl")

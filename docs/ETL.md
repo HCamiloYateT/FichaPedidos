@@ -224,3 +224,14 @@ histórica y puntual los excluyen antes de comparar el esquema y calcular firmas
 el índice anterior ya los contenga. Por tanto, en cortes que los excluyen, cambios limitados
 a esos campos no disparan reconstrucciones. Cualquier otra columna nueva se sigue reportando.
 Si la ficha incorpora estos datos en el futuro, revisar la proyección y la migración del índice.
+
+## Reconfirmación de cabeceras
+
+Si la diferencia puntual en pedidos se limita a PdcAsgCaf, PdcAsgDol, PdcFecCmp o PdcCafCmp,
+una discrepancia en la fase selectiva pasa a confirmación completa. Si se detecta al comprobar
+el segundo barrido, el ETL permite una relectura histórica de EXPPEDID con conteo y el mismo corte.
+Solo se sustituyen las cabeceras en conflicto y se exige que las claves, las clases y todos los
+campos ajenos a la diferencia permanezcan iguales para esos pedidos. Se recalculan las firmas y
+se vuelven a verificar los pedidos completos, sus líneas y las seis fuentes del ciclo.
+Si persiste la diferencia, se conserva el archivo publicado. El intento añade tiempo de lectura
+y no constituye una transacción distribuida.

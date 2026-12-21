@@ -129,7 +129,9 @@ consultar_mysql <- function(tabla) {
 
 leer_hechos <- function(limite, leer, fecha_sql, solo_fuente = NULL) {
   enlace <- "p1.CiaCod = pd.CiaCod AND p1.PdcCod = pd.PdcCod"
-  pedidos <- if (is.null(solo_fuente)) leer(paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite))
+  cabeceras <- paste("SELECT pd.* FROM EXPPEDID pd WHERE", limite)
+  if (identical(solo_fuente, "pedidos")) return(leer(cabeceras))
+  pedidos <- if (is.null(solo_fuente)) leer(cabeceras)
   lineas <- if (is.null(solo_fuente)) leer(paste("SELECT p1.* FROM EXPPEDI1 p1 WHERE EXISTS (SELECT 1 FROM EXPPEDID pd WHERE",
                        enlace, "AND", paste0(limite, ")")))
   desde_linea <- function(compania, pedido, linea, negocio = NULL) {
