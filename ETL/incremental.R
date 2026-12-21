@@ -20,7 +20,7 @@ comparar <- function(indice, previo, corte) {
   antes <- previo$metadata$indice
   ids <- names(indice$grupos$pedidos)
   if (is.null(antes)) return(list(ids = ids, bajas = character(), cambios = list(), global = TRUE))
-  if (!identical(antes$esquema, indice$esquema)) stop("Cambio de esquema. Revisar antes de reconstruir.")
+  verificar_esquema(antes$esquema, indice$esquema)
   comparar_grupos <- function(a, b) {
     comunes <- intersect(names(a), names(b))
     list(altas = setdiff(names(b), names(a)), bajas = setdiff(names(a), names(b)),

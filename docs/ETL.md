@@ -197,3 +197,21 @@ la caché de archivo una vez. No se necesita borrar la caché ni regenerar Pedid
 Se comprueban el origen y la clave al reutilizar PyG y antes de sustituir el corte. Una modificación
 posterior al primer acceso interrumpe la publicación. Para MySQL la clave identifica la configuración
 y la versión declarada, sin detectar cambios de filas en vivo.
+
+## Diagnóstico de cambio de esquema
+
+Desde la carpeta del proyecto, ejecutar en R:
+
+```r
+source("DataPrep.R")
+diagnosticar_esquema("Pedidos.rds")
+```
+
+Lee el esquema publicado y solicita a SysCafe las ocho proyecciones de hechos mediante SELECT TOP (0).
+No consulta catálogos, MySQL o PyG. No publica ni modifica archivos. El resultado compara nombres,
+orden y clases de R tras la conversión del ETL. No identifica cambios de tipo SQL que terminan
+en la misma clase de R. Un resultado vacío indica que las proyecciones actuales coinciden.
+
+El incremental restaura el orden publicado cuando coinciden exactamente los nombres y son únicos.
+Las altas, ausencias y cambios de clase detienen el proceso antes del índice. Revisar el detalle
+en consola o log antes de decidir una migración. Evitar usar full para saltarse esta comprobación.
