@@ -186,3 +186,14 @@ pedidos, se actualizan los nombres antes de incorporar los clientes de esos pedi
 Al cambiar únicamente NPERSONA, la confirmación selectiva verifica las fuentes comunes y omite la consulta
 puntual de pedidos. Si NPERSONA cambia durante esa verificación, se conserva el corte anterior.
 Los cambios de día y de otros catálogos siguen requiriendo la reconstrucción global.
+
+## Momento de selección de PyG
+
+La versión mensual se fija al primer acceso a PyG, después de las consultas iniciales de SysCafe.
+Si el proceso externo reemplaza el archivo antes de ese acceso, el ETL usa la nueva versión.
+DB_NAME solo participa en la clave para MySQL. El primer incremental tras este cambio puede renovar
+la caché de archivo una vez. No se necesita borrar la caché ni regenerar Pedidos.rds.
+
+Se comprueban el origen y la clave al reutilizar PyG y antes de sustituir el corte. Una modificación
+posterior al primer acceso interrumpe la publicación. Para MySQL la clave identifica la configuración
+y la versión declarada, sin detectar cambios de filas en vivo.
