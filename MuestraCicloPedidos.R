@@ -1,5 +1,6 @@
 # source("MuestraCicloPedidos.R", encoding = "UTF-8") o Rscript --vanilla MuestraCicloPedidos.R
-# Opcional antes de source(): options(ciclo.meses=6, ciclo.por_mes=3, ciclo.semilla=17, ciclo.hasta="2026-11")
+# Opcional antes de source(): options(ciclo.meses=6, ciclo.por_estrato=1, ciclo.semilla=17, ciclo.hasta="2026-11")
+# Tipo predeterminado: café E/N. Para contrato: options(ciclo.tipo="contrato").
 # "hasta" limita el mes de CREACIÓN. Se sigue cada pedido hasta la última evidencia disponible hoy.
 # Solo consola. Contiene datos comerciales por pedido para revisión interna.
 local({
@@ -13,7 +14,11 @@ local({
     as.integer(x)
   }
   meses <- entero("ciclo.meses", 12, 120)
-  cantidad <- entero("ciclo.por_mes", 3, 10)
+  cantidad <- entero("ciclo.por_estrato", 1, 10)
+  tipo <- getOption("ciclo.tipo","cafe")
+  stopifnot(is.character(tipo),length(tipo)==1L,tipo %in% c("cafe","contrato"))
+  campo <- if (tipo=="cafe") "PdcTipCaf" else "PdcTipCnt"
+  if (!is.null(getOption("ciclo.por_mes"))) message("Se reemplazó ciclo.por_mes por ciclo.por_estrato.")
   semilla <- entero("ciclo.semilla", 17, 999999)
   hasta <- getOption("ciclo.hasta", format(hoy, "%Y-%m"))
   stopifnot(is.character(hasta), length(hasta)==1, grepl("^[0-9]{4}-(0[1-9]|1[012])$", hasta))
@@ -39,35 +44,45 @@ local({
     y[is.na(x) | y==""] <- NA_character_
     y
   }
-  # Rondas por línea de negocio. Cada cabecera participa una vez, aun con varias líneas o ninguna.
-  # El negocio mínimo solo sirve para el sorteo. Se muestran todas las líneas después.
-  p <- sql(sprintf("
+  # El DISTINCT da una participación por pedido en cada estrato, incluso sin línea o tipo.
+  seleccion <- sql(sprintf("
     WITH base AS (
-      SELECT p.PdcCod pedido, CONVERT(char(7),p.PdcFecCre,23) mes, MIN(l.LinNegCod) negocio
+      SELECT DISTINCT p.PdcCod pedido, CONVERT(char(7),p.PdcFecCre,23) mes,l.LinNegCod negocio,
+        NULLIF(LTRIM(RTRIM(CONVERT(varchar(100),p.%s))),'') tipo
       FROM EXPPEDID p LEFT JOIN EXPPEDI1 l ON p.CiaCod=l.CiaCod AND p.PdcCod=l.PdcCod
       WHERE p.CiaCod=10 AND p.PdcFecCre>='%s' AND p.PdcFecCre<'%s'
-      GROUP BY p.PdcCod,CONVERT(char(7),p.PdcFecCre,23)
-    ), rondas AS (
-      SELECT *,ROW_NUMBER() OVER(PARTITION BY mes,negocio ORDER BY CHECKSUM(%d,STR(pedido,20)),pedido) turno
-      FROM base
     ), muestra AS (
-      SELECT *,ROW_NUMBER() OVER(PARTITION BY mes ORDER BY turno,CHECKSUM(%d,mes,negocio),pedido) posicion
-      FROM rondas
+      SELECT *,COUNT(*) OVER(PARTITION BY mes,negocio,tipo) disponibles,
+        ROW_NUMBER() OVER(PARTITION BY mes,negocio,tipo
+          ORDER BY CHECKSUM(CONCAT(%d,'/',mes,'/',negocio,'/',tipo,'/',pedido)),pedido) posicion
+      FROM base
     )
-    SELECT m.mes,m.pedido,p.CliNit cliente,p.PdcEst estado,p.PdcCerrado cierre_manual,
+    SELECT m.mes,m.negocio,m.tipo,m.disponibles,m.posicion,m.pedido,p.CliNit cliente,p.PdcEst estado,p.PdcCerrado cierre_manual,
       CONVERT(char(10),p.PdcFecCre,23) creado,p.UMeCod empaque,p.ForPagCod forma,f.ForPagNom condicion,
       f.ForPagFrf referencia,f.ForPagPlz plazo,f.ForPagAnt anticipo,p.PdcAsgCaf asigna_cafe,
       p.PdcAsgDol asigna_usd,p.PdcCafCmp comprado,CONVERT(char(10),p.PdcFecCmp,23) compra
     FROM muestra m JOIN EXPPEDID p ON p.CiaCod=10 AND p.PdcCod=m.pedido
-    LEFT JOIN NFORPAG f ON p.ForPagCod=f.ForPagCod WHERE m.posicion<=%d ORDER BY m.mes,m.posicion",
-    fecha(periodo[1]),fecha(limite),semilla,semilla,cantidad))
+    LEFT JOIN NFORPAG f ON p.ForPagCod=f.ForPagCod WHERE m.posicion<=%d ORDER BY m.mes,m.negocio,m.tipo,m.posicion",
+    campo,fecha(periodo[1]),fecha(limite),semilla,cantidad))
   cat("Compañía 10 | mes de creación | Bogotá",as.character(hoy),"| semilla",semilla,"\n")
+  if (!nrow(seleccion)) stop("Sin pedidos para este período")
+  cat("Hasta",cantidad,"por mes, LinNegCod y",campo,"| NA indica dato faltante.\n")
+  mostrar(seleccion[c("mes","negocio","tipo","disponibles","posicion","pedido")])
+  etiquetas <- paste(ifelse(is.na(seleccion$negocio),"sin línea",seleccion$negocio),
+                     ifelse(is.na(seleccion$tipo),"sin tipo",seleccion$tipo),sep="/")
+  grupos <- split(etiquetas,id(seleccion$pedido))
+  p <- seleccion[!duplicated(seleccion$pedido),
+                 setdiff(names(seleccion),c("negocio","tipo","disponibles","posicion")),drop=FALSE]
+  p$estratos <- vapply(grupos[id(p$pedido)],paste,character(1),collapse=", ",USE.NAMES=FALSE)
+  cat("Pedidos únicos por mes (una ficha por pedido)\n")
   print(table(factor(p$mes, levels=format(periodo,"%Y-%m"))))
-  if (!nrow(p)) stop("Sin pedidos para este período")
   codigos <- id(p$pedido)
   stopifnot(!anyNA(codigos), all(grepl("^[0-9]+$",codigos)), !anyDuplicated(codigos))
-  lista <- paste(codigos,collapse=",")
-  leer <- function(q) sql(gsub("@ids",lista,q,fixed=TRUE))
+  # Una factura compartida puede aparecer en varios lotes de consulta.
+  lotes_sql <- split(codigos,ceiling(seq_along(codigos)/400))
+  leer <- function(q) do.call(rbind,unname(lapply(lotes_sql,function(ids) {
+    sql(gsub("@ids",paste(ids,collapse=","),q,fixed=TRUE))
+  })))
   lineas <- leer("
     SELECT PdcCod pedido,PdcLin linea,LinNegCod negocio,PdcCan cantidad,
       CONVERT(char(10),PdcFecEst,23) pactada,CONVERT(char(10),PdcFecEmb,23) embarque,
@@ -112,6 +127,12 @@ local({
       OR TCEFctNum IN (SELECT FcnNum FROM FCTFACN1 WHERE CiaCod=10 AND PdcCod IN (@ids))
       OR TCEFctNum IN (SELECT FctNum FROM FCTFACCA WHERE CiaCod=10 AND PdcCod IN (@ids)))
     ORDER BY suc,tipo,prefijo,factura,corte",fecha(hoy)))
+  if (length(lotes_sql)>1L) {
+    llave <- c("suc","tipo","corte","prefijo","factura")
+    cartera <- unique(cartera)
+    if (anyDuplicated(cartera[llave])) stop("Cartera cambió entre consultas. Repetir diagnóstico.")
+    cartera <- cartera[do.call(order,cartera[c("suc","tipo","prefijo","factura","corte")]),,drop=FALSE]
+  }
   if (!all(cartera$corte %in% cortes)) stop("Cortes cambiaron durante la lectura. Repetir diagnóstico.")
   ultimo <- if (length(cortes)) tail(cortes,1) else NA_character_
   cat("Último corte de cartera:",ultimo,"| cambios de saldo observados, sin inferir recaudos.\n")
@@ -238,7 +259,7 @@ local({
                  if (any(f$pedidos_doc>1,na.rm=TRUE)) "factura compartida",
                  if (any(vencidas,na.rm=TRUE)) "verificar saldo vencido",
                  if (any(!presente(f$anulacion) & f$saldo>0,na.rm=TRUE)) "saldo en cabecera")
-    data.frame(mes=p$mes[i],pedido=codigo,cartera=situacion,pyg=margen,
+    data.frame(mes=p$mes[i],pedido=codigo,estratos=p$estratos[i],cartera=situacion,pyg=margen,
                revisar=if (length(revisar)) paste(revisar,collapse=", ") else "sin alertas adicionales")
   }
   resumen <- do.call(rbind,lapply(seq_along(codigos),ficha))
