@@ -71,7 +71,23 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
         datos$catalogos <- lapply(datos$catalogos, ordenar)
         for (n in c("mercado", "pyg", "ofertas")) datos[[n]] <- ordenar(datos[[n]])
         indexar_comunes(datos)
-      } else normalizar(datos)
+      } else {
+        if (!is.null(previo)) {
+          esperado <- previo$metadata$indice$esquema
+          actual <- esquema_hechos(datos)
+          for (n in names(esperado)) {
+            columnas <- names(esperado[[n]])
+            if (identical(columnas, names(actual[[n]])) || anyDuplicated(names(actual[[n]])) ||
+                !setequal(columnas, names(actual[[n]]))) next
+            registrar("orden de columnas restaurado", n)
+            if (n %in% c("pedidos", "lineas")) datos[[n]] <- datos[[n]][columnas] else
+              datos$ciclo[[n]] <- datos$ciclo[[n]][columnas]
+          }
+          if ("LinNegCod" %in% names(datos$lineas)) datos$lineas$LinNegCod <- as.character(datos$lineas$LinNegCod)
+          verificar_esquema(esperado, esquema_hechos(datos), registrar)
+        }
+        normalizar(datos)
+      }
     }, warning = function(w) {
       registrar("advertencia de extracción")
       stop("Extracción con advertencias. Verificar fuentes y conversiones.", call. = FALSE)
