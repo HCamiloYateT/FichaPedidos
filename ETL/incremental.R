@@ -150,6 +150,11 @@ comparar_puntual <- function(esperado, observado, fuente, registrar = message, s
   b <- ordenar(observado)
   distintos <- names(a)[!vapply(names(a), function(k) identical(a[[k]], b[[k]]), logical(1))]
   if (length(distintos)) {
+    if (identical(fuente, "pedidos") && all(distintos %in% c("PdcAsgCaf", "PdcAsgDol", "PdcFecCmp", "PdcCafCmp"))) {
+      texto <- paste("Diferencia en pedidos", paste(distintos, collapse = ", "))
+      registrar(texto)
+      stop(errorCondition(texto, class = "cabecera_distinta", campos = distintos))
+    }
     if (identical(fuente, "facturas_exterior") && identical(distintos, "FctSalXObl")) {
       stop(errorCondition("Diferencia en facturas_exterior.FctSalXObl", class = "saldo_exterior_distinto"))
     }
@@ -240,4 +245,24 @@ indexar_confirmacion <- function(f, segunda, indice, registrar) {
   }
   list(grupos = grupos, comunes = indexar_comunes(segunda),
        esquema = lapply(b, function(d) lapply(d, class)))
+}
+
+# Mantener el formato del lote histórico y sustituir únicamente las cabeceras en disputa.
+actualizar_cabeceras <- function(segunda, claves, corte, campos) {
+  previa <- segunda$pedidos
+  nueva <- withCallingHandlers(releer_fuente(corte, "pedidos"), warning = function(w) {
+    stop("Advertencia al releer cabeceras. Se conserva el corte anterior.")
+  })
+  if (anyDuplicated(names(nueva)) || !setequal(names(nueva), names(previa))) stop("Cambio de esquema en pedidos.")
+  nueva <- nueva[names(previa)]
+  if (!identical(lapply(previa, class), lapply(nueva, class))) stop("Cambio de tipo en pedidos.")
+  afectadas <- id(previa) %in% claves
+  seleccion <- nueva[id(nueva) %in% claves, , drop = FALSE]
+  resto <- setdiff(names(previa), campos)
+  if (anyDuplicated(id(seleccion)) || !setequal(id(seleccion), claves) ||
+      !identical(ordenar(previa[afectadas, resto, drop = FALSE]), ordenar(seleccion[resto]))) {
+    stop("Cambios adicionales en cabeceras. Se conserva el corte anterior.")
+  }
+  segunda$pedidos <- ordenar(rbind(previa[!afectadas, , drop = FALSE], seleccion))
+  segunda
 }
