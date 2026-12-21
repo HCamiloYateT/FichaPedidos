@@ -1,6 +1,12 @@
 #!/usr/bin/env Rscript
 # Rscript ExtraerPyG.R [--verificar]     TZ del servidor de cron: America/Bogota
-# Configurar PYG_USUARIO, PYG_CARPETA y PYG_DIR en el entorno de servicio.
+# Configuración de PyG. La autenticación se gestiona mediante racafeDrive.
+.pyg_config <- list(
+  usuario = "wmunozs",
+  carpeta = "014N3L2U2EH7DJE5B6V5AK6USIEW5IJH2N",
+  directorio = "/home/compartido/data/PyGLoteAuto"
+)
+
 # Los libros son acumulados anuales. Cada RDS conserva su manifiesto como atributo.
 .pyg_graph <- function(usuario) {
   drive <- racafeDrive::ObtenerIdDrive(usuario)
@@ -224,10 +230,10 @@
 }
 
 extraer_pyg <- function(verificar=FALSE) {
-  usuario <- Sys.getenv("PYG_USUARIO")
-  raiz <- Sys.getenv("PYG_CARPETA")
-  dir <- Sys.getenv("PYG_DIR")
-  if (!all(nzchar(c(usuario,raiz,dir)))) stop("Definir PYG_USUARIO, PYG_CARPETA y PYG_DIR")
+  usuario <- .pyg_config$usuario
+  raiz <- .pyg_config$carpeta
+  dir <- .pyg_config$directorio
+  if (!all(nzchar(c(usuario,raiz,dir)))) stop("Revisar .pyg_config al inicio de ExtraerPyG.R")
   for (p in c("httr2","racafeDrive","readxl","filelock"))
     if (!requireNamespace(p,quietly=TRUE)) stop("Falta instalar ",p)
   if (!dir.exists(dir)) dir.create(dir,recursive=TRUE)
