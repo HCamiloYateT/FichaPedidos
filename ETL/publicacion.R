@@ -1,4 +1,4 @@
-publicar <- function(x, ruta, escribir = saveRDS) {
+publicar <- function(x, ruta, escribir = saveRDS, verificar = NULL) {
   validar(x)
   tmp <- tempfile(".pedidos-", dirname(ruta))
   on.exit(if (file.exists(tmp)) unlink(tmp))
@@ -7,6 +7,7 @@ publicar <- function(x, ruta, escribir = saveRDS) {
   copia <- readRDS(tmp)
   validar(copia)
   stopifnot(identical(x, copia))
+  if (is.function(verificar)) verificar()
   if (file.exists(ruta)) {
     respaldo <- paste0(ruta, ".bak-", x$metadata$id)
     if (!file.link(ruta, respaldo)) stop("No se pudo preservar el corte anterior.")
@@ -93,6 +94,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
   for (n in names(plan$cambios)) registrar(n, "grupos altas bajas cambios", lengths(plan$cambios[[n]]))
   if (!is.null(previo)) {
     if (identical(indice, previo$metadata$indice) && corte == previo$metadata$corte) {
+      if (corporativo) mensual$verificar()
       guardar_cache()
       estado <- "sin_cambios"
       return(invisible(previo$metadata))
@@ -208,7 +210,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
                      indice = indice, reconstruidos = length(plan$ids), retirados = length(plan$bajas),
                      firma = medir("firma final", firma(list(corte, x, indice))))
   fase <- "publicación"
-  medir("publicación", publicar(x, ruta, escribir))
+  medir("publicación", publicar(x, ruta, escribir, if (corporativo) mensual$verificar else NULL))
   guardar_cache()
   estado <- "publicado"
   tryCatch(rotar(ruta), error = function(e) registrar("rotación pendiente"))

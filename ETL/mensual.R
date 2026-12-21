@@ -24,22 +24,33 @@ leer_pyg <- function(cargar, fuente = origen_pyg()) {
 # El archivo auxiliar nunca sustituye al índice publicado. Se regenera si falta o cambia la fuente.
 mensual_pyg <- function(ruta, corte, modo, registrar, refrescar = FALSE, fuente = origen_pyg()) {
   cache <- paste0(ruta, ".pyg.rds")
+  dinamica <- missing(fuente)
   clave <- function() {
     archivo <- fuente$archivo
     if (!is.null(archivo) && !file.exists(archivo)) stop("Falta la fuente configurada de PyG.")
     atributos <- if (!is.null(archivo)) file.info(archivo)[c("size", "mtime", "ctime")]
-    firma(list(fuente, atributos, format(corte, "%Y-%m"), Sys.getenv("FICHA_PYG_VERSION"), Sys.getenv("DB_NAME")))
+    bd <- if (is.null(archivo)) Sys.getenv("DB_NAME") else ""
+    firma(list(fuente, atributos, format(corte, "%Y-%m"), Sys.getenv("FICHA_PYG_VERSION"), bd))
   }
-  sello <- clave()
+  # Antes del primer acceso todavía no se ha usado ninguna versión de PyG.
+  sello <- NULL
+  verificar <- function() {
+    if (is.null(sello)) return(invisible(NULL))
+    if ((dinamica && !identical(fuente, origen_pyg())) || !identical(sello, clave())) {
+      registrar("PyG cambió después del primer acceso", fuente$origen)
+      stop("Cambió la fuente de PyG después del primer acceso. Se conserva el corte anterior.")
+    }
+  }
   datos <- NULL
   nueva <- FALSE
   obtener <- function(cargar) {
-    if (!identical(sello, clave())) stop("Cambió la fuente mensual durante el proceso.")
+    if (is.null(sello)) sello <<- clave() else verificar()
     if (!is.null(datos)) return(datos)
     if (modo == "incremental" && !refrescar && file.exists(cache)) {
       guardado <- tryCatch(readRDS(cache), error = function(e) NULL)
       if (is.list(guardado) && identical(guardado$clave, sello) &&
           identical(guardado$firma, firma(list(sello, guardado$datos)))) {
+        verificar()
         registrar("PyG reutilizado", fuente$origen)
         datos <<- guardado$datos
         return(datos)
@@ -47,7 +58,7 @@ mensual_pyg <- function(ruta, corte, modo, registrar, refrescar = FALSE, fuente 
     }
     registrar("PyG lectura mensual", fuente$origen)
     datos <<- leer_pyg(cargar, fuente)
-    if (!identical(sello, clave())) stop("Cambió la fuente de PyG durante la lectura.")
+    verificar()
     nueva <<- TRUE
     datos
   }
@@ -59,5 +70,5 @@ mensual_pyg <- function(ruta, corte, modo, registrar, refrescar = FALSE, fuente 
     saveRDS(copia, tmp)
     stopifnot(Sys.chmod(tmp, "0600"), identical(readRDS(tmp), copia), file.rename(tmp, cache))
   }
-  list(obtener = obtener, guardar = guardar)
+  list(obtener = obtener, guardar = guardar, verificar = verificar)
 }
