@@ -22,6 +22,7 @@ d <- diagnosticar_esquema(ruta, function(bd, sql) {
   stopifnot(startsWith(sql, "SELECT TOP (0) "))
   i <<- i + 1L
   x <- tablas[[i]][0, ]
+  if (names(tablas)[i] == "lineas") x$PdcEmbCan <- x$UMeEmbCod <- x$PdcEmbKAdi <- character()
   if (names(tablas)[i] == "embarques") {
     for (k in c("CEFecEnvCe", "CEFecEnvFa", "CEPdcMPFec", "CEFecEntFa", "CEFecPago",
                 "fecha_entrega_documentos", "fecha_pago_registrada", "fecha_envio_confirmacion",
@@ -30,4 +31,5 @@ d <- diagnosticar_esquema(ruta, function(bd, sql) {
   x
 })
 stopifnot(i == 8L, all(c("Nuevo", "PdcCan") %in% d$columna), identical(readRDS(ruta), anterior))
+stopifnot(!any(d$columna %in% c("PdcEmbCan", "UMeEmbCod", "PdcEmbKAdi")))
 message("Esquema OK")

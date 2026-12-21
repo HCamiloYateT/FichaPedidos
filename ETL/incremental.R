@@ -164,6 +164,7 @@ resolver_pedidos <- function(f, segunda, clave, corte, releer, registrar = messa
     stop("Advertencia en la lectura puntual. Se conserva el corte anterior.", call. = FALSE)
   })
   hechos <- function(x) c(x[c("pedidos", "lineas")], x$ciclo)
+  puntual$lineas <- lineas_contrato(puntual$lineas, names(segunda$lineas))
   actual <- hechos(puntual)
   referencia <- hechos(segunda)
   stopifnot(identical(names(actual), names(referencia)))

@@ -72,6 +72,7 @@ ejecutar <- function(modo, ruta = Sys.getenv("FICHA_PEDIDOS_RDS", "/home/compart
         for (n in c("mercado", "pyg", "ofertas")) datos[[n]] <- ordenar(datos[[n]])
         indexar_comunes(datos)
       } else {
+        datos$lineas <- lineas_contrato(datos$lineas, names(previo$metadata$indice$esquema$lineas))
         if (!is.null(previo)) {
           esperado <- previo$metadata$indice$esquema
           actual <- esquema_hechos(datos)
