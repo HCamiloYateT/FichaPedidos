@@ -3,9 +3,12 @@
 Desde la raíz del repositorio, usar R 4.1 o superior en Linux con racafeDrive
 (ObtenerIdDrive, CabecerasGraph y DescargarArchivoId exportadas), httr2, readxl
 y filelock. La cuenta de cron necesita las mismas credenciales Graph de lectura
-que la extracción actual. Configurar en su entorno privado o ~/.Renviron
-PYG_USUARIO y PYG_CARPETA con los valores de USUARIO_MARGENES e ID_CARPETA_INFORMES.
-Definir PYG_DIR con una ruta absoluta nueva y privada, fuera de Git.
+que la extracción actual.
+
+El bloque `.pyg_config` al inicio de `ExtraerPyG.R` contiene el usuario y la carpeta
+de OneDrive de las extracciones originales. Los dos RDS se guardan en
+`/home/compartido/data/PyGLoteAuto`. La cuenta de cron debe poder escribir allí.
+Para cambiar estos tres parámetros basta con editar ese bloque.
 Evitar compartir destinos con el proceso anterior.
 
     Rscript ExtraerPyG.R --verificar
