@@ -46,5 +46,20 @@ diagnosticar_esquema <- function(ruta = "Pedidos.rds", consulta = racafeBD::Cons
     .dp_resultado_sql(function(...) bruto, sql)
   }
   f <- leer_hechos("1 = 0", leer, format(Sys.Date() + 1, "%Y%m%d"))
+  f$lineas <- lineas_contrato(f$lineas, names(antes$lineas))
   diferencias_esquema(antes, esquema_hechos(f))
+}
+
+# Campos de EXPPEDI1 sin uso en la ficha v3. Respetar índices que ya los incluyan.
+lineas_contrato <- function(d, esperadas = character()) {
+  adicionales <- c("PdcEmbCan", "UMeEmbCod", "PdcEmbKAdi")
+  quitar <- setdiff(intersect(names(d), adicionales), esperadas)
+  if (!length(quitar)) return(d)
+  if (anyDuplicated(names(d))) stop("Columnas duplicadas en EXPPEDI1.")
+  d[quitar] <- NULL
+  for (atributo in c("numericas", "instantes")) {
+    campos <- attr(d, atributo, exact = TRUE)
+    if (!is.null(campos)) attr(d, atributo) <- setdiff(campos, quitar)
+  }
+  d
 }

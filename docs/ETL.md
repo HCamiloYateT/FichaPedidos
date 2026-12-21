@@ -215,3 +215,12 @@ en la misma clase de R. Un resultado vacío indica que las proyecciones actuales
 El incremental restaura el orden publicado cuando coinciden exactamente los nombres y son únicos.
 Las altas, ausencias y cambios de clase detienen el proceso antes del índice. Revisar el detalle
 en consola o log antes de decidir una migración. Evitar usar full para saltarse esta comprobación.
+
+## Compatibilidad de EXPPEDI1
+
+La proyección p1.* incluye PdcEmbCan, UMeEmbCod y PdcEmbKAdi. La ficha v3 no usa esos
+campos para calcular cantidades, unidades, kilos ni sacos. El diagnóstico y las lecturas
+histórica y puntual los excluyen antes de comparar el esquema y calcular firmas, salvo que
+el índice anterior ya los contenga. Por tanto, en cortes que los excluyen, cambios limitados
+a esos campos no disparan reconstrucciones. Cualquier otra columna nueva se sigue reportando.
+Si la ficha incorpora estos datos en el futuro, revisar la proyección y la migración del índice.
