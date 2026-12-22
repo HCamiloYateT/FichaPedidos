@@ -35,8 +35,10 @@
 
 .pyg_buscar <- function(listar,raiz,hoy) {
   anos <- listar(raiz)
-  anos <- anos[anos$dir & grepl("^AÑO +[0-9]{4}$",anos$nombre,ignore.case=TRUE),]
-  anos$anio <- as.integer(sub(".* ","",anos$nombre))
+  nombre_ano <- iconv(toupper(trimws(anos$nombre)), from = "", to = "ASCII//TRANSLIT")
+  anos <- anos[anos$dir & grepl("^ANO +[0-9]{4}$", nombre_ano), , drop = FALSE]
+  nombre_ano <- iconv(toupper(trimws(anos$nombre)), from = "", to = "ASCII//TRANSLIT")
+  anos$anio <- as.integer(sub("^ANO +", "", nombre_ano))
   anos <- anos[anos$anio<=as.integer(format(hoy,"%Y")),]
   if (!nrow(anos) || anyDuplicated(anos$anio)) stop("Revisar carpetas anuales de PyG")
   plan <- list(general=list(),nacional=list())
