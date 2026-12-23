@@ -1,8 +1,13 @@
-# FichaPedidos
+# Pedidos
 
-- La ficha está validada. Preservar íntegramente su UI, orden, estilos, IDs, lógica, descargas e interacciones. Solo adaptar datos, dependencias y rutas. Documentar defectos aparte.
-- Trabajar exclusivamente aquí, en rama y PR nuevos hacia main por etapa solicitada. Sin merge automático. Referencias corporativas de solo lectura. Registrar SHA.
-- R, UTF-8, America/Bogota, estilo Racafé, preferir líneas de hasta 120 caracteres. Sin instalaciones al arrancar.
-- ETL autónomo en DataPrep.R. Fuentes autorizadas de solo lectura, todas las líneas presentes y futuras sin lista cerrada. Publicar Pedidos.rds bajo bloqueo con validación, respaldo y reemplazo atómico. Shiny solo lee el corte y aplica autorización en servidor.
-- Sin secretos, datos operacionales, capturas sensibles ni logs en Git. No desplegar, cambiar permisos, activar servicios ni ampliar cobertura sin autorización.
-- Separar pruebas ejecutadas de pendientes. Verificar paridad con CRM al mismo corte y permisos, incremental contra full, recuperación, denegación y concurrencia.
+- Objeto de datos global del pedido. Estructura de la skill `racafe-objeto-datos`, código según
+  `racafe-code-style`, líneas de máximo 100 caracteres, UTF-8 y America/Bogota.
+- Alcance: solo el pedido y sus relaciones (líneas, lotes, embarques, facturas y cartera). Personas,
+  clientes, productos, calidades, mercado y PyG por lote son otros modelos: aquí solo quedan sus códigos.
+- Las fuentes son de solo lectura. Se leen todas las columnas de cada tabla, sin listas cerradas.
+- No publicar ante conflictos, lecturas incompletas ni cambios de esquema sin revisar.
+- Usar las funciones de `racafeCore` y `racafeBD` (repositorio Libreria-Racafe) antes de escribir otras.
+- Sin secretos, datos operativos ni bitácoras en Git.
+- Trabajar en rama y PR nuevos hacia main. Sin merge automático.
+- Antes de cada PR: `Rscript tests/prueba_etl.R` y `Rscript tests/prueba_sql.R` desde la raíz, con
+  `LC_ALL=C.UTF-8`.

@@ -1,16 +1,15 @@
+# Datos, reportes y bitácoras del objeto. Nunca se versionan
+datos/
 *.[rR][dD][sS]
 *.RData
-.Rhistory
+*.xlsx
+*.csv
+*.log
+*.lock
+
+# Entorno local y secretos
 .Renviron*
 .env*
+.Rhistory
 .Rproj.user/
-*.log*
-*.bak*
-*.tmp
-*.csv
-*.xlsx
-data/
-backups/
-logs/
-secrets/
-captures/
+*.Rproj
